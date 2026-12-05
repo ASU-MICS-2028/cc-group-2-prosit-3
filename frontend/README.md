@@ -21,6 +21,7 @@ Click **Review** on a pending approval to open the approval screen (`#/review/<i
 | `#/nadmo` | NADMO | Flood data only; flood alerts AMA sent or that escalated; Acknowledge (no approve/send) |
 | `#/collector` | Waste collector (phone) | Bins in Makola only, AMA tasks, Mark as emptied, map, history |
 | `#/citizen` | Citizen (phone) | Zone status in plain words, alerts, anonymous problem reports, report tracking |
+| `#/live` | Live simulation | The simulated sensors in real time, straight from the MQTT broker (WebSockets, port 9001), with demo buttons: make it rain, cut a zone's internet, change speed, empty a bin |
 | `#/admin` | System admin | Sensors (problems first, maintenance), staff accounts (suspend, invite, MFA), roles and access table |
 
 The role switcher is a **demo tool**. Hiding things in the browser is not security: in the real

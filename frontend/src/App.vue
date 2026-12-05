@@ -15,6 +15,7 @@ import PhoneShell from './components/phone/PhoneShell.vue'
 import CollectorApp from './components/phone/CollectorApp.vue'
 import CitizenApp from './components/phone/CitizenApp.vue'
 import AdminView from './components/admin/AdminView.vue'
+import LiveView from './live/LiveView.vue'
 import { isDecided, nadmoAlerts } from './stores/approvals'
 
 /* ---------- Time (shared by every role) ---------- */
@@ -57,6 +58,7 @@ const role = computed<Role>(() => {
   return 'ama'
 })
 const reviewId = computed(() => hash.value.match(/^#\/review\/(.+)$/)?.[1])
+const isLive = computed(() => hash.value.startsWith('#/live'))
 
 /* ---------- AMA and NADMO data ---------- */
 const zone = ref<ZoneId>('makola')
@@ -73,9 +75,12 @@ const bellCount = computed(() => {
 </script>
 
 <template>
+  <!-- Live simulation: the sensors in real time, straight from the MQTT broker -->
+  <LiveView v-if="isLive" />
+
   <!-- Phone apps: collector and citizen -->
   <PhoneShell
-    v-if="role === 'collector'"
+    v-else-if="role === 'collector'"
     role="collector"
     caption="Waste collector app (phone). Shows bins in their own zone only."
   >

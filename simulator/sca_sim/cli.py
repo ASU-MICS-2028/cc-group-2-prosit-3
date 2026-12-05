@@ -30,10 +30,14 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from .gateway import GatewayStats
-from .messages import CLOCK_TOPIC, COMMAND_TOPIC_FILTER, encode, iso, reading_message, reading_topic
+from .messages import (
+    CLOCK_TOPIC, COMMAND_TOPIC_FILTER, SIM_CONTROL_TOPIC, SIM_EVENTS_TOPIC, encode, iso, reading_message,
+    reading_topic,
+)
 from .registry import load_registry
 from .scenarios import SCENARIOS, Scenario, climate
 from .uplink import CsvUplink, MqttUplink, Outage, OutageUplink, TlsConfig, Uplink
+from .weather import WithExtraStorms
 
 log = logging.getLogger("sca_sim")
 
@@ -60,18 +64,25 @@ def cmd_run(a: argparse.Namespace) -> None:
     reg = load_registry(a.registry)
     day = date.fromisoformat(a.date) if a.date else datetime.now(timezone.utc).date()
     tls = TlsConfig(a.tls_ca, a.tls_cert, a.tls_key) if a.tls_ca else None
-    commands: queue.Queue[tuple[str, str]] = queue.Queue()
+    commands: queue.Queue[tuple[str, dict]] = queue.Queue()
     sim_now = {"t": _utc_midnight(day)}
 
     def on_command(topic: str, payload: bytes) -> None:
-        # sca/v1/cmd/bin/BF-MK-02/emptied  or  sca/v1/cmd/drain/DL-MK-02/cleaned
+        # sca/v1/cmd/bin/BF-MK-02/emptied, sca/v1/cmd/drain/DL-MK-02/cleaned, or sca/v1/sim/control
         parts = topic.split("/")
         if len(parts) == 6 and parts[2] == "cmd":
-            commands.put((parts[5], parts[4]))
+            commands.put(("cmd", {"action": parts[5], "sensorId": parts[4]}))
+        elif topic == SIM_CONTROL_TOPIC:
+            try:
+                msg = json.loads(payload)
+            except ValueError:
+                return
+            if isinstance(msg, dict):
+                commands.put(("control", msg))
 
     control = MqttUplink(
         f"sim-control-{random.randint(1000, 9999)}", a.mqtt_host, a.mqtt_port, tls,
-        on_message=on_command, subscribe=[COMMAND_TOPIC_FILTER],
+        on_message=on_command, subscribe=[COMMAND_TOPIC_FILTER, SIM_CONTROL_TOPIC],
     )
     outages = _parse_outages(a.outage or [], day)
     uplinks: dict[str, Uplink] = {}
@@ -90,6 +101,8 @@ def cmd_run(a: argparse.Namespace) -> None:
     start = sc.start + timedelta(hours=a.from_hour)
     end = start + timedelta(hours=a.hours)
     fleet = sc.fleet
+    rain = WithExtraStorms(fleet.world.rain_source)
+    fleet.world.rain_source = rain
 
     # Fast-forward silently to the start hour (no messages) so the world is warmed up.
     t = sc.start
@@ -109,20 +122,55 @@ def cmd_run(a: argparse.Namespace) -> None:
             gw.stats = GatewayStats()  # count only what happens in the visible run
 
     log.info("running %s from %s to %s at %sx", a.scenario, iso(start), iso(end), a.speed)
-    wall0, sim0 = time.monotonic(), t
+    clock = {"wall0": time.monotonic(), "sim0": t}
     dt = 1
+
+    def event(text: str, kind: str = "info") -> None:
+        log.info("event: %s", text)
+        control.publish(SIM_EVENTS_TOPIC, encode({"ts": iso(t), "kind": kind, "text": text}))
+
+    def handle(kind: str, m: dict) -> None:
+        if kind == "cmd":
+            sid = m["sensorId"]
+            if m["action"] == "emptied" and sid in fleet.world.bin_ids:
+                fleet.empty_bin(sid)
+                event(f"{sid} was emptied", "action")
+            elif m["action"] == "cleaned" and sid in fleet.world.drain_ids:
+                fleet.clean_drain(sid)
+                event(f"{sid} was de-silted (blockage cleared)", "action")
+            return
+        action = m.get("action")
+        zones = [m["zoneId"]] if m.get("zoneId") in fleet.world.zone_ids else fleet.world.zone_ids
+        names = " and ".join(reg.zones[z].name for z in zones)
+        if action == "rain":
+            peak = float(min(max(m.get("peak", 30), 1), 120))
+            hours = float(min(max(m.get("hours", 3), 0.5), 12))
+            rain.add(t, hours, {z: peak * (1.1 if z == "makola" else 1.0) for z in zones})
+            event(f"Storm started over {names}: peak about {peak:.0f} mm/h within {hours * 0.3 * 60:.0f} min", "weather")
+        elif action in ("outage", "restore"):
+            gid = m.get("gatewayId")
+            if gid not in uplinks:
+                return
+            up = uplinks[gid]
+            assert isinstance(up, OutageUplink)
+            if action == "outage":
+                minutes = float(min(max(m.get("minutes", 40), 1), 24 * 60))
+                up.outages.append(Outage(t, minutes))
+                event(f"Internet cut at gateway {gid} for {minutes:.0f} simulated minutes", "network")
+            else:
+                up.outages = [o for o in up.outages if o.end <= t]
+                event(f"Internet restored at gateway {gid}", "network")
+        elif action == "speed":
+            a.speed = float(min(max(m.get("speed", 60), 1), 600))
+            clock["wall0"], clock["sim0"] = time.monotonic(), t
+            event(f"Speed set to {a.speed:.0f}x", "info")
+
     try:
         while t < end:
             sim_now["t"] = t
             sc.fire_events(t)
             while not commands.empty():
-                action, sensor_id = commands.get()
-                if sensor_id in fleet.world.bin_ids and action == "emptied":
-                    fleet.empty_bin(sensor_id)
-                    log.info("command: %s emptied", sensor_id)
-                elif sensor_id in fleet.world.drain_ids and action == "cleaned":
-                    fleet.clean_drain(sensor_id)
-                    log.info("command: %s cleaned", sensor_id)
+                handle(*commands.get())
             fleet.step(t, dt)
             control.publish(CLOCK_TOPIC, encode({"ts": iso(t), "speed": a.speed, "scenario": a.scenario}), retain=True)
             if t.minute < dt:  # once per simulated hour
@@ -132,7 +180,7 @@ def cmd_run(a: argparse.Namespace) -> None:
             dt = 1 if a.speed <= 120 else fleet.next_dt()
             t += timedelta(minutes=dt)
             # pace: simulated time advances `speed` times faster than real time
-            target = wall0 + (t - sim0).total_seconds() / a.speed
+            target = clock["wall0"] + (t - clock["sim0"]).total_seconds() / a.speed
             delay = target - time.monotonic()
             if delay > 0:
                 time.sleep(delay)
