@@ -1,9 +1,9 @@
 /*
- * MOCK DATA: a stand-in for the backend API.
- *
- * The real sensor simulator will live in /simulator and send data through
- * the cloud pipeline. Until then, this file makes up believable readings
- * for one simulated "storm day" so the dashboard can be built and tested.
+ * Dashboard data. When the backend API is reachable (see backend.ts) every
+ * function below returns the platform's data: readings from the simulated
+ * sensors (/simulator -> MQTT -> database), the ML flood risk, and the AI
+ * coordinator's suggestions. When it is not, the generators below make up a
+ * believable "storm day" so the screens still work offline.
  *
  * Cause and effect built in:
  *   - a storm peaks around 15:00 → drain levels rise about 1 hour later
@@ -14,6 +14,8 @@
  *
  * All values are deterministic: the same hour always gives the same numbers.
  */
+import { reactive } from 'vue'
+import { backend, onRefresh, platformHour, sensorById } from './backend'
 import type { Reading, Sensor, Suggestion, Zone, ZoneId } from '../types'
 import { statusFor, THRESHOLDS } from '../lib/status'
 
@@ -58,7 +60,7 @@ const S = (
   lastSeenMin = 1,
 ): Sensor => ({ id, type, zoneId, place, lat, lng, base, factor, battery, lastSeenMin })
 
-export const SENSORS: Sensor[] = [
+export const SENSORS: Sensor[] = reactive([
   // East Legon: drains
   S('DL-EL-01', 'drain', 'east-legon', 'Lagos Ave culvert', 5.6395, -0.1652, 18, 0.5, 91),
   S('DL-EL-02', 'drain', 'east-legon', 'Boundary Rd drain', 5.6448, -0.1561, 22, 0.39, 77),
@@ -88,7 +90,7 @@ export const SENSORS: Sensor[] = [
   // Makola: air (waste burning raises the base level)
   S('AQ-MK-01', 'air', 'makola', 'Market square', 5.5521, -0.2087, 38, 1, 87),
   S('AQ-MK-02', 'air', 'makola', 'Kinbu Rd', 5.5481, -0.2049, 33, 1, 15, 4),
-]
+])
 
 /** Minutes after which a sensor counts as offline. */
 const OFFLINE_AFTER_MIN = 30
@@ -112,6 +114,10 @@ function noise(id: string, h: number): number {
 
 /** Rainfall in mm/h for a zone at an hour. Storm peak around 15:00. */
 export function rainAt(zoneId: ZoneId, hour: number): number {
+  if (backend.ready) {
+    const v = backend.rain[zoneId]?.[wrap(hour)]
+    return v === null || v === undefined ? 0 : Math.round(v * 10) / 10
+  }
   const h = wrap(hour)
   const scale = zoneId === 'makola' ? 1.1 : 1
   const mm = 38 * gauss(h, 15, 1.3) + 2 * gauss(h, 4, 1)
@@ -142,10 +148,37 @@ function pm25(s: Sensor, hour: number): number {
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))
 
-/* ---------- Public API (the backend will replace these) ---------- */
+/* ---------- Public API ----------
+ * Live mode (backend reachable): values come from the platform (simulated sensors via MQTT,
+ * the ML worker's flood risk, the AI coordinator's suggestions).
+ * Offline mode: the storm-day generators above, so the screens still work without a backend.
+ */
+
+// Keep each sensor's battery and "last seen" in step with the backend.
+onRefresh(() => {
+  const now = backend.now?.getTime() ?? Date.now()
+  for (const s of SENSORS) {
+    const a = sensorById(s.id)
+    if (!a) continue
+    if (a.battery !== null) s.battery = a.battery
+    s.lastSeenMin = a.lastSeenAt ? Math.max(0, Math.round((now - Date.parse(a.lastSeenAt)) / 60_000)) : 999
+  }
+})
+
+function liveValue(s: Sensor, hour: number): number | null {
+  const a = sensorById(s.id)
+  if (!a) return null
+  if (hour === platformHour()) return a.health === 'offline' ? null : (a.latest?.value ?? null)
+  return a.hourly[hour] ?? null
+}
 
 export function readingAt(s: Sensor, hour: number): Reading {
   const t = THRESHOLDS[s.type]
+  if (backend.ready) {
+    const v = liveValue(s, hour)
+    const value = v === null ? null : Math.round(v)
+    return { sensor: s, value, unit: t.unit, threshold: t.danger, status: statusFor(s.type, value) }
+  }
   if (isOffline(s)) {
     return { sensor: s, value: null, unit: t.unit, threshold: t.danger, status: 'offline' }
   }
@@ -160,6 +193,12 @@ export function readingsAt(hour: number): Reading[] {
 
 /** Flood risk 0-100: mostly the highest drain level, plus rain expected next hour. */
 export function floodRiskAt(zoneId: ZoneId, hour: number): number {
+  if (backend.ready) {
+    // the ML model's score (production version); the current hour uses its latest 15-minute run
+    if (hour === platformHour() && backend.floodNow[zoneId]) return Math.round(backend.floodNow[zoneId].score)
+    const v = backend.flood[zoneId]?.[hour]
+    if (v !== null && v !== undefined) return v
+  }
   const drains = readingsAt(hour).filter((r) => r.sensor.zoneId === zoneId && r.sensor.type === 'drain' && r.value !== null)
   const maxDrain = Math.max(0, ...drains.map((r) => r.value as number))
   return Math.round(clamp(0.75 * maxDrain + 0.6 * rainAt(zoneId, hour + 1), 0, 100))
@@ -180,6 +219,7 @@ export function average(values: (number | null)[]): number | null {
  * mock readings so they always match what the map shows.
  */
 export function suggestionsAt(hour: number): Suggestion[] {
+  if (backend.ready) return liveSuggestions(hour)
   const out: Suggestion[] = []
   const readings = readingsAt(hour)
 
@@ -246,4 +286,28 @@ export function suggestionsAt(hour: number): Suggestion[] {
 
   const rank = { danger: 0, watch: 1 }
   return out.sort((a, b) => rank[a.severity] - rank[b.severity])
+}
+
+/** The AI coordinator's suggestions from the backend, created up to the end of `hour`. */
+function liveSuggestions(hour: number): Suggestion[] {
+  const now = backend.now?.getTime() ?? Date.now()
+  const rank = { danger: 0, watch: 1 }
+  return backend.suggestions
+    .filter((a) => new Date(a.createdAt).getUTCHours() <= hour)
+    .map((a) => ({
+      id: a.id,
+      kind: a.kind,
+      zoneId: a.zoneId as ZoneId,
+      title: a.title,
+      evidence: a.evidence,
+      severity: a.severity,
+      triggerSensorId: a.trigger.sensorId,
+      value: a.trigger.value,
+      limit: a.trigger.limit,
+      unit: a.trigger.unit === 'percent' ? '%' : a.trigger.unit === 'ug/m3' ? 'µg/m³' : a.trigger.unit,
+      source: a.source,
+      createdMinAgo: Math.max(0, Math.round((now - Date.parse(a.createdAt)) / 60_000)),
+      api: a,
+    }))
+    .sort((x, y) => rank[x.severity] - rank[y.severity] || x.createdMinAgo - y.createdMinAgo)
 }

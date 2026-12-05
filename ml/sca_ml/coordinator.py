@@ -105,7 +105,7 @@ def waste_agent(conn, z: ZonePicture, now: datetime) -> str | None:
     n_full = sum(1 for b in urgent)
     return workflow.create_suggestion(
         conn, kind="waste", zone_id=z.zone_id,
-        title=f"Collect {len(route.stops)} bins in {z.name} ({n_full} full or nearly full)",
+        title=f"Collect {len(route.stops)} {'bin' if len(route.stops) == 1 else 'bins'} in {z.name} ({n_full} full or nearly full)",
         severity="danger" if any(b.fill >= 99 for b in urgent) else "watch",
         trigger={"sensorId": first.sensor_id, "value": round(first.fill), "limit": 90, "unit": "percent"},
         evidence=why[:400] or f"{n_full} bins at or near full", confidence=0.8, source="bins-1 + route planner",

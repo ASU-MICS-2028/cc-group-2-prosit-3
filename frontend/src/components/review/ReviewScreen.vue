@@ -169,7 +169,7 @@ const failedPct = computed(() => (r.delivery ? (r.delivery.failed / r.delivery.t
     <section v-if="r.state === 'sent' && r.delivery" class="outcome panel">
       <div>
         <h3 class="title">Sent to {{ r.delivery.total.toLocaleString() }} {{ audience.label.toLowerCase() }}</h3>
-        <p class="label">Delivery is simulated. Real SMS sending is added in week 3.</p>
+        <p class="label">SMS delivery is simulated unless an SMS provider key is set on the server.</p>
       </div>
       <div class="delivery">
         <div class="bar">
@@ -183,6 +183,12 @@ const failedPct = computed(() => (r.delivery ? (r.delivery.failed / r.delivery.t
         </div>
       </div>
     </section>
+    <section v-else-if="r.state === 'sent'" class="outcome panel">
+      <div>
+        <h3 class="title">Sent to {{ audience.count.toLocaleString() }} {{ audience.label.toLowerCase() }}</h3>
+        <p class="label">{{ audience.isPublic ? 'Delivery numbers will appear here.' : 'The task is now on their route in the collector app.' }}</p>
+      </div>
+    </section>
     <section v-else-if="r.state === 'rejected'" class="outcome panel">
       <div>
         <h3 class="title">Rejected: nothing was sent</h3>
@@ -194,8 +200,10 @@ const failedPct = computed(() => (r.delivery ? (r.delivery.failed / r.delivery.t
         <h3 class="title">Waiting for a second officer</h3>
         <p class="label">This alert covers more than one zone, so two officers must approve it.</p>
       </div>
-      <button class="btn outline" @click="secondApprove(r, s)">Simulate second officer's approval</button>
+      <button class="btn outline" @click="secondApprove(r, s)">Approve as second officer (demo)</button>
     </section>
+
+    <p v-if="r.error" class="server-error panel" role="alert">The server said: {{ r.error }}</p>
 
     <!-- Actions -->
     <div v-if="!locked" class="actions panel">
@@ -348,6 +356,11 @@ h2 {
 .steps .current .dot {
   border-color: var(--ink);
   box-shadow: inset 0 0 0 4px var(--surface), inset 0 0 0 9px var(--ink);
+}
+.server-error {
+  padding: var(--s3) var(--s4);
+  color: var(--danger);
+  background: var(--danger-tint);
 }
 .steps .rejected {
   color: var(--danger);

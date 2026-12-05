@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import VChart from 'vue-echarts'
 import '../lib/charts'
 import { CHART_FONT } from '../lib/charts'
@@ -8,12 +8,36 @@ import { ZONES, average, floodRiskAt, hourly, rainAt, readingsAt } from '../data
 import { statusFor, THRESHOLDS } from '../lib/status'
 import StatusChip from './StatusChip.vue'
 import Gauge from './Gauge.vue'
+import { api, backend, onRefresh } from '../data/backend'
 
 const zoneId = defineModel<ZoneId>('zone', { required: true })
 /* floodOnly: NADMO's view (brief §7.3) shows drains and rain only, no waste or air. */
 const props = defineProps<{ hour: number; floodOnly?: boolean }>()
 
 const zone = computed(() => ZONES.find((z) => z.id === zoneId.value)!)
+
+/* Live mode: the ML model's 48 h PM2.5 forecast (with its likely range) for this zone. */
+interface AirHour { ts: string; low: number; high: number; pm25: number }
+const airForecast = ref<{ hourly: AirHour[]; modelVersion: string } | null>(null)
+async function loadAirForecast() {
+  if (!backend.ready) return
+  try {
+    airForecast.value = await api(`/zones/${zoneId.value}/air-forecast`)
+  } catch {
+    airForecast.value = null
+  }
+}
+watch(zoneId, loadAirForecast)
+let airTick = 0
+onRefresh(() => {
+  if (airTick++ % 8 === 0) loadAirForecast() // about every 30 s
+})
+const airPeak = computed(() => {
+  const next24 = airForecast.value?.hourly.slice(0, 24) ?? []
+  if (!next24.length) return null
+  return next24.reduce((a, b) => (b.pm25 > a.pm25 ? b : a))
+})
+const floodSource = computed(() => (backend.ready ? `ML model ${backend.floodNow[zoneId.value]?.modelVersion ?? ''}`.trim() : 'offline demo formula'))
 const inZone = computed(() => readingsAt(props.hour).filter((r) => r.sensor.zoneId === zoneId.value))
 
 /* Hero: flood risk */
@@ -147,7 +171,7 @@ const airOption = computed(() => {
       </div>
       <p class="title">Flood risk score</p>
       <p class="label">
-        0–100, placeholder formula until the ML model is ready ·
+        0–100, chance of a drain overflowing in the next 2 h · {{ floodSource }} ·
         <template v-if="riskDelta !== 0">{{ riskDelta > 0 ? '↑' : '↓' }} {{ Math.abs(riskDelta) }} since {{ pad((hour + 23) % 24) }}:00</template>
         <template v-else>no change in the last hour</template>
       </p>
@@ -214,7 +238,11 @@ const airOption = computed(() => {
         </div>
       </div>
       <VChart class="chart small" :option="airOption" autoresize />
-      <p class="label note">24–48 h forecast will come from the ML model (week 3).</p>
+      <p v-if="airPeak" class="label note">
+        Next 24 h: highest around <b>{{ airPeak.ts.slice(11, 16) }}</b>, about {{ airPeak.pm25 }} µg/m³
+        (likely {{ airPeak.low }}–{{ airPeak.high }}) · {{ airForecast?.modelVersion }}
+      </p>
+      <p v-else class="label note">24–48 h forecast appears when the backend is connected.</p>
     </section>
   </aside>
 </template>

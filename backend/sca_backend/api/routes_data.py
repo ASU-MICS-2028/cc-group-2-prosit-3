@@ -212,3 +212,49 @@ def anomalies(request: Request, hours: int = 48, user: User = Depends(require("a
             (now - timedelta(hours=max(1, min(hours, 24 * 30))), now)).fetchall()
     return [{"sensorId": r["sensor_id"], "zoneId": r["zone_id"], "place": r["place"], "kind": r["kind"],
              "detectedAt": iso(r["detected_at"]), "detail": r["detail"], "modelVersion": r["model_version"]} for r in rows]
+
+
+@router.get("/dashboard/day")
+def dashboard_day(request: Request, date: str | None = None,
+                  user: User = Depends(require("ama", "nadmo", "admin", "collector"))) -> dict:
+    """Everything the dashboard's map, panels and timeline need for one day, in one request:
+    each sensor's hourly values (last reading in the hour), rain and flood risk per zone per hour."""
+    from datetime import datetime as _dt
+    from datetime import timezone as _tz
+
+    now = rt(request).now()
+    day = _dt.fromisoformat(date).replace(tzinfo=_tz.utc) if date else now.replace(hour=0, minute=0, second=0, microsecond=0)
+    end = day + timedelta(days=1)
+    zones_, types = scope(user, None, None)
+    with connection() as conn:
+        sensors_ = conn.execute(SENSOR_SQL, {"types": types, "zones": zones_}).fetchall()
+        rows = conn.execute(
+            """SELECT DISTINCT ON (sensor_id, date_trunc('hour', ts)) sensor_id, extract(hour from ts)::int AS h, value
+               FROM readings WHERE ts >= %s AND ts < %s AND ts <= %s AND sensor_id = ANY(%s)
+               ORDER BY sensor_id, date_trunc('hour', ts), ts DESC""",
+            (day, end, now, [s["sensor_id"] for s in sensors_]),
+        ).fetchall()
+        flood_rows = conn.execute(
+            """SELECT zone_id, extract(hour from at)::int AS h, max(score) AS score FROM flood_risk
+               WHERE at >= %s AND at < %s AND at <= %s
+                 AND model_version IN (SELECT version FROM models WHERE name = 'flood' AND role = 'production')
+               GROUP BY 1, 2""",
+            (day, end, now),
+        ).fetchall()
+        risk_now = {z: latest_flood_risk(conn, z, now) for z in ("east-legon", "makola")}
+    hourly: dict[str, list] = {s["sensor_id"]: [None] * 24 for s in sensors_}
+    for r in rows:
+        hourly[r["sensor_id"]][r["h"]] = None if r["value"] is None else round(r["value"], 1)
+    flood_h: dict[str, list] = {"east-legon": [None] * 24, "makola": [None] * 24}
+    for r in flood_rows:
+        flood_h.setdefault(r["zone_id"], [None] * 24)[r["h"]] = round(r["score"])
+    out_sensors = []
+    rain: dict[str, list] = {}
+    for s in sensors_:
+        j = sensor_json(s, now)
+        j["hourly"] = hourly[s["sensor_id"]]
+        out_sensors.append(j)
+        if s["type"] == "rain":
+            rain[s["zone_id"]] = hourly[s["sensor_id"]]
+    return {"now": iso(now), "simulated": rt(request).clock.simulated(), "date": day.date().isoformat(),
+            "sensors": out_sensors, "rain": rain, "flood": flood_h, "floodNow": risk_now}

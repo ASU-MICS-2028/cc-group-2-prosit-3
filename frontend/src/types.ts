@@ -58,6 +58,8 @@ export interface Suggestion {
   source: string
   /** Minutes since the suggestion was created. */
   createdMinAgo: number
+  /** Full suggestion from the backend (live mode only): draft texts, reasons, route plan. */
+  api?: import('./data/backend').ApiSuggestion
 }
 
 /* ---------- Approval workflow (design brief §8) ---------- */
@@ -101,4 +103,6 @@ export interface Review {
   expiresAt?: number
   log: AuditEntry[]
   delivery?: Delivery
+  /** Last error from the server for this review (e.g. "Another officer is reviewing this suggestion."). */
+  error?: string
 }
