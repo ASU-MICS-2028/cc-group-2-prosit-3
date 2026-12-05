@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { SNAPSHOT, backend } from '../../data/backend'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ArrowLeft, Check, Timer } from 'lucide'
 import type { Suggestion } from '../../types'
@@ -53,12 +54,16 @@ const stepIndex = computed(() => {
   }
 })
 
-/* ---------- Escalation countdown (act-now alerts only) ---------- */
-const now = ref(Date.now())
+/* ---------- Escalation countdown (act-now alerts only) ----------
+ * Counted on the platform's clock when connected (the simulator's clock in the demo), so the
+ * deadline set by the server and "now" are measured the same way. */
+const platformNow = () =>
+  backend.ready && backend.now ? backend.now.getTime() + (SNAPSHOT ? 0 : Date.now() - backend.lastSync) : Date.now()
+const now = ref(platformNow())
 let tick: number | undefined
 onMounted(() => {
   tick = window.setInterval(() => {
-    now.value = Date.now()
+    now.value = platformNow()
     if (r.expiresAt && now.value >= r.expiresAt) markExpired(r)
   }, 1000)
 })
@@ -68,6 +73,7 @@ const remaining = computed(() => {
   const ms = Math.max(0, r.expiresAt - now.value)
   const m = Math.floor(ms / 60_000)
   const sec = Math.floor((ms % 60_000) / 1000)
+  if (m >= 60) return `${Math.floor(m / 60)} h ${m % 60} min`
   return `${m}:${String(sec).padStart(2, '0')}`
 })
 
