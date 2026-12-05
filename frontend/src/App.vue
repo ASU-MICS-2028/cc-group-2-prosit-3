@@ -18,7 +18,7 @@ import AdminView from './components/admin/AdminView.vue'
 import LiveView from './live/LiveView.vue'
 import OpenDataView from './components/open/OpenDataView.vue'
 import { isDecided, nadmoAlerts } from './stores/approvals'
-import { backend, onRefresh, platformHour, startBackend } from './data/backend'
+import { SNAPSHOT, backend, onRefresh, platformHour, startBackend } from './data/backend'
 
 startBackend()
 
@@ -96,6 +96,10 @@ const bellCount = computed(() => {
 
 <template>
   <!-- Live simulation: the sensors in real time, straight from the MQTT broker -->
+  <p v-if="SNAPSHOT" class="snapshot-note" role="note">
+    Recorded snapshot of the running system ({{ backend.now?.toISOString().slice(0, 10) }} storm, {{ backend.now?.toISOString().slice(11, 16) }}).
+    Clicks work in this browser only.
+  </p>
   <LiveView v-if="isLive" />
   <OpenDataView v-else-if="isOpen" />
 
@@ -170,6 +174,20 @@ const bellCount = computed(() => {
 </template>
 
 <style scoped>
+.snapshot-note {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 2000;
+  max-width: 420px;
+  margin: 0;
+  padding: 6px 14px;
+  border: 1px dashed var(--ink-muted);
+  border-radius: var(--r-pill);
+  background: var(--surface);
+  font-size: 12px;
+  color: var(--ink-muted);
+}
 .app {
   display: grid;
   grid-template-columns: minmax(360px, 420px) 1fr;

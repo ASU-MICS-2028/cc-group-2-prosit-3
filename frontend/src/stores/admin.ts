@@ -8,7 +8,7 @@
  */
 import { reactive } from 'vue'
 import type { ZoneId } from '../types'
-import { api, backend, onRefresh } from '../data/backend'
+import { api, backend, onRefresh, online } from '../data/backend'
 
 export type StaffRole = 'ama' | 'nadmo' | 'collector' | 'admin'
 export type AccountStatus = 'active' | 'suspended' | 'invited'
@@ -65,7 +65,7 @@ let nextId = 10
 
 export function setStatus(u: StaffUser, status: AccountStatus) {
   u.status = status
-  if (backend.ready) void api(`/users/${u.id}`, { role: 'admin', method: 'PATCH', body: { status } }).catch(() => {})
+  if (online()) void api(`/users/${u.id}`, { role: 'admin', method: 'PATCH', body: { status } }).catch(() => {})
   record(`${status === 'suspended' ? 'Suspended' : 'Reactivated'} ${u.name}`)
 }
 
@@ -73,7 +73,7 @@ export function inviteUser(name: string, role: StaffRole, zone: ZoneScope) {
   // Field workers must be tied to one zone; others may cover all zones.
   const id = `U-${String(nextId++).padStart(2, '0')}`
   users.push({ id, name, role, zone, status: 'invited', mfa: false, lastActive: 'Never' })
-  if (backend.ready) {
+  if (online()) {
     const email = `${name.toLowerCase().replace(/[^a-z0-9]+/g, '.')}@demo.sca`
     void api<{ id: string }>('/users', { role: 'admin', method: 'POST', body: { name, email, role, zone } })
       .then((res) => {
@@ -91,7 +91,7 @@ export function inviteUser(name: string, role: StaffRole, zone: ZoneScope) {
 export const maintenance = reactive<Record<string, string>>({})
 
 export function toggleMaintenance(sensorId: string) {
-  if (backend.ready) {
+  if (online()) {
     void api(`/sensors/${sensorId}`, { role: 'admin', method: 'PATCH', body: { inMaintenance: !maintenance[sensorId] } }).catch(() => {})
   }
   if (maintenance[sensorId]) {

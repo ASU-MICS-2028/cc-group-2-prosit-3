@@ -13,6 +13,7 @@ import LiveMap from './LiveMap.vue'
 import NetworkDiagram from './NetworkDiagram.vue'
 import ZoneDetail from './ZoneDetail.vue'
 import { LEVEL_WORD, ZONES, connect, controls, hhmm, level, limitsFor, live } from './liveStore'
+import { SNAPSHOT } from '../data/backend'
 
 onMounted(connect)
 
@@ -58,7 +59,7 @@ const zoneName = (id: string) => ZONES.find((z) => z.id === id)?.name ?? id
         <span class="tag sim">Simulated data</span>
         <span class="conn" :data-ok="live.connected" :title="live.url">
           <span v-html="iconSvg(live.connected ? Wifi : WifiOff, 14)" />
-          {{ live.connected ? 'Broker connected' : 'Connecting to broker…' }}
+          {{ SNAPSHOT ? 'Recorded run, playing back' : live.connected ? 'Broker connected' : 'Connecting to broker…' }}
         </span>
         <a class="back" href="#/">Dashboard</a>
       </div>
@@ -67,12 +68,12 @@ const zoneName = (id: string) => ZONES.find((z) => z.id === id)?.name ?? id
     <nav class="panel bar" aria-label="Demo controls">
       <div class="group">
         <span class="label">Weather</span>
-        <button @click="controls.rain(null)"><span v-html="iconSvg(CloudRain, 15)" />Rain on both zones</button>
-        <button @click="controls.rain('makola', 40, 3)"><span v-html="iconSvg(CloudLightning, 15)" />Downpour over Makola</button>
+        <button :disabled="SNAPSHOT" @click="controls.rain(null)"><span v-html="iconSvg(CloudRain, 15)" />Rain on both zones</button>
+        <button :disabled="SNAPSHOT" @click="controls.rain('makola', 40, 3)"><span v-html="iconSvg(CloudLightning, 15)" />Downpour over Makola</button>
       </div>
       <div class="group">
         <span class="label">Network</span>
-        <button v-if="!makolaCut" @click="controls.outage('GW-MK-01', 40)"><span v-html="iconSvg(WifiOff, 15)" />Cut Makola's internet</button>
+        <button v-if="!makolaCut" :disabled="SNAPSHOT" @click="controls.outage('GW-MK-01', 40)"><span v-html="iconSvg(WifiOff, 15)" />Cut Makola's internet</button>
         <button v-else class="on" @click="controls.restore('GW-MK-01')"><span v-html="iconSvg(Wifi, 15)" />Reconnect Makola</button>
       </div>
       <div class="group">
@@ -81,7 +82,8 @@ const zoneName = (id: string) => ZONES.find((z) => z.id === id)?.name ?? id
           <button v-for="sp in speeds" :key="sp" :aria-pressed="live.speed === sp" @click="controls.speed(sp)">{{ sp }}×</button>
         </div>
       </div>
-      <span class="hint">Click a bin or drain on a map to empty or de-silt it.</span>
+      <span v-if="SNAPSHOT" class="hint">Playback of a recorded run. Weather and network buttons work when the system runs locally (make up).</span>
+      <span v-else class="hint">Click a bin or drain on a map to empty or de-silt it.</span>
     </nav>
 
     <div class="stage">

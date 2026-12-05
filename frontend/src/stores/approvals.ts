@@ -8,7 +8,7 @@
 import { reactive } from 'vue'
 import type { Review, Severity, Suggestion } from '../types'
 import { audienceFor, draftMessage } from '../data/messages'
-import { api, backend, onRefresh, refreshNow, type ApiSuggestion } from '../data/backend'
+import { api, backend, onRefresh, online, refreshNow, type ApiSuggestion } from '../data/backend'
 
 const OFFICER = 'AMA Officer'
 const SECOND_OFFICER = 'AMA Officer 2 (simulated)'
@@ -142,7 +142,7 @@ export const nadmoAlerts = () =>
 
 export function acknowledge(r: Review) {
   if (r.acknowledgedAt) return
-  if (backend.ready) {
+  if (online()) {
     void (async () => {
       const alerts = await api<{ id: string; suggestionId: string; acknowledgedAt: string | null }[]>('/alerts', { role: 'nadmo' })
       const a = alerts.find((x) => x.suggestionId === r.id)
@@ -167,7 +167,7 @@ export function stateOf(id: string) {
 
 export function openReview(s: Suggestion) {
   const r = reviewFor(s)
-  if (backend.ready) {
+  if (online()) {
     if (r.state === 'suggested') void act(r, { action: 'open' })
     else void loadAudit(r)
     return
@@ -200,7 +200,7 @@ export function setScope(r: Review, scope: 'zone' | 'all') {
 }
 
 export function reject(r: Review, reason: string) {
-  if (backend.ready) {
+  if (online()) {
     r.rejectReason = reason
     void act(r, { action: 'reject', reason })
     return
@@ -212,7 +212,7 @@ export function reject(r: Review, reason: string) {
 
 /** Officer approves. Alerts for more than one zone need a second officer. */
 export function approve(r: Review, s: Suggestion) {
-  if (backend.ready) {
+  if (online()) {
     void act(r, {
       action: 'approve', messages: r.messages, severity: r.severity, scope: r.scope,
       channels: r.channels, copyNadmo: r.copyNadmo,
@@ -232,7 +232,7 @@ export function approve(r: Review, s: Suggestion) {
 }
 
 export function secondApprove(r: Review, s: Suggestion) {
-  if (backend.ready) {
+  if (online()) {
     // DEMO: the second approval is made with the second officer's demo login.
     void act(r, { action: 'approve', messages: r.messages, severity: r.severity, scope: r.scope, channels: r.channels, copyNadmo: r.copyNadmo }, 'ama2')
     return
@@ -242,7 +242,7 @@ export function secondApprove(r: Review, s: Suggestion) {
 }
 
 export function markExpired(r: Review) {
-  if (backend.ready) return // the server escalates (and tells NADMO); the next refresh shows it
+  if (online()) return // the server escalates (and tells NADMO); the next refresh shows it
   if (r.state === 'suggested' || r.state === 'in-review' || r.state === 'edited') {
     r.state = 'expired'
     log(r, 'System', 'Escalated', 'Not reviewed within 10 minutes. Sent to a second officer and to NADMO.')
