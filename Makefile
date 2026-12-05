@@ -9,7 +9,7 @@ help:  ## show this list
 
 up:  ## build and start the platform (storm-day demo from 12:00 at 60x)
 	$(COMPOSE) up -d --build
-	@echo "Started. Follow the data with: make logs"
+	@echo "Started. API docs: http://localhost:8000/docs   Follow the data: make logs"
 
 down:  ## stop everything (keeps the database)
 	$(COMPOSE) down

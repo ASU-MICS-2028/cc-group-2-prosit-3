@@ -65,7 +65,8 @@ def parse_topic(topic: str) -> tuple[str, str, str, str]:
     return parts[2], parts[3], parts[4], parts[5]
 
 
-def _common(topic: str, payload: bytes, sensors: dict[str, SensorInfo], now: datetime) -> tuple[dict, SensorInfo]:
+def _common(topic: str, payload: bytes, sensors: dict[str, SensorInfo],
+            now: datetime | tuple[datetime, ...]) -> tuple[dict, SensorInfo]:
     zone, stype, sid, _ = parse_topic(topic)
     try:
         msg = json.loads(payload)
@@ -85,9 +86,10 @@ def _common(topic: str, payload: bytes, sensors: dict[str, SensorInfo], now: dat
     if info.gateway_id and msg.get("gatewayId") not in (None, info.gateway_id):
         raise Invalid("sent through the wrong gateway")
     ts = _ts(msg.get("ts"))
-    if ts > now + MAX_FUTURE:
+    nows = now if isinstance(now, tuple) else (now,)
+    if all(ts > n + MAX_FUTURE for n in nows):
         raise Invalid("timestamp in the future")
-    if ts < now - MAX_PAST:
+    if all(ts < n - MAX_PAST for n in nows):
         raise Invalid("timestamp too old")
     return msg, info
 
@@ -100,7 +102,8 @@ def _int_or_none(v: object, lo: int, hi: int, name: str) -> int | None:
     return int(v)
 
 
-def parse_reading(topic: str, payload: bytes, sensors: dict[str, SensorInfo], now: datetime) -> Reading:
+def parse_reading(topic: str, payload: bytes, sensors: dict[str, SensorInfo],
+                  now: datetime | tuple[datetime, ...]) -> Reading:
     msg, info = _common(topic, payload, sensors, now)
     if msg.get("unit") != UNITS[info.type]:
         raise Invalid(f"unit must be {UNITS[info.type]}")
@@ -126,7 +129,8 @@ def parse_reading(topic: str, payload: bytes, sensors: dict[str, SensorInfo], no
     )
 
 
-def parse_status(topic: str, payload: bytes, sensors: dict[str, SensorInfo], now: datetime) -> SensorStatus:
+def parse_status(topic: str, payload: bytes, sensors: dict[str, SensorInfo],
+                 now: datetime | tuple[datetime, ...]) -> SensorStatus:
     msg, info = _common(topic, payload, sensors, now)
     return SensorStatus(
         sensor_id=info.sensor_id,

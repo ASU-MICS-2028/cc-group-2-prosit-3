@@ -119,7 +119,7 @@ class IngestService:
                 break
         return items
 
-    def classify(self, items: list[Incoming], now: datetime) -> Batch:
+    def classify(self, items: list[Incoming], now: datetime | tuple[datetime, ...]) -> Batch:
         b = Batch(received=len(items))
         for it in items:
             t = it.topic
@@ -148,7 +148,7 @@ class IngestService:
         if any(it.topic.endswith(("/reading", "/status")) and len(it.topic.split("/")) == 6
                and it.topic.split("/")[4] not in self._sensors for it in items):
             self._refresh_sensors(conn, force=True)
-        b = self.classify(items, self.clock.now())
+        b = self.classify(items, self.clock.plausible_times())
         res = write_batch(conn, b, self.clock.now())
         lag_ms = int((time.monotonic() - min(it.at for it in items)) * 1000)
         minute = datetime.now(timezone.utc).replace(second=0, microsecond=0)

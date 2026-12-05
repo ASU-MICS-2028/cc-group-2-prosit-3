@@ -58,12 +58,14 @@ def test_null_value_is_allowed():
 
 
 # ------------------------------------------------------------------ clock
-def test_clock_follows_simulator_then_falls_back_to_wall():
+def test_clock_follows_simulator_and_pauses_when_it_stops():
     c = Clock("sim")
     c.set_sim(NOW, speed=60)
-    assert c.simulated() and abs((c.now() - NOW).total_seconds()) < 5
-    c._set_at -= 500  # pretend the simulator stopped ticking long ago
-    assert not c.simulated() and c.now().year >= 2026 and c.now() != NOW
+    assert c.running() and (c.now() - NOW).total_seconds() < 130
+    c._set_at -= 500  # the simulator stopped ticking long ago
+    assert c.simulated() and not c.running()
+    assert c.now() == NOW + timedelta(seconds=2 * 60)  # frozen, not racing ahead
+    assert Clock("wall").now() > NOW
 
 
 # ------------------------------------------------------------------ service + database

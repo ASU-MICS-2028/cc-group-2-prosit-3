@@ -6,8 +6,10 @@ simulator, or every sensor would look hours old or hours in the future. The
 simulator publishes its clock on ``sca/v1/sim/clock``; the ingest service
 stores it in ``sim_clock``; everything else asks this module.
 
-If the simulator has not ticked for two real minutes, we fall back to the wall
-clock (e.g. during a load test with real timestamps).
+Between ticks the clock moves on at the simulator's speed for at most two real
+seconds; if the simulator stops, simulated time stops with it (the dashboard
+keeps showing the end of the demo instead of every sensor going "offline").
+Set ``SCA_CLOCK=wall`` to ignore the simulator completely.
 """
 from __future__ import annotations
 
@@ -15,7 +17,8 @@ import threading
 import time
 from datetime import datetime, timedelta, timezone
 
-STALE_AFTER_S = 120.0
+MAX_EXTRAPOLATE_S = 2.0
+RUNNING_IF_TICK_WITHIN_S = 10.0
 
 
 class Clock:
@@ -40,15 +43,27 @@ class Clock:
             self._set_at = time.monotonic() - max(age, 0.0)
 
     def simulated(self) -> bool:
+        """True when platform time is the simulator's (running or paused)."""
         with self._lock:
-            return (self.mode == "sim" and self._sim is not None
-                    and time.monotonic() - self._set_at < STALE_AFTER_S)
+            return self.mode == "sim" and self._sim is not None
+
+    def running(self) -> bool:
+        """True while the simulator is ticking."""
+        with self._lock:
+            return self._is_sim() and time.monotonic() - self._set_at < RUNNING_IF_TICK_WITHIN_S
+
+    def _is_sim(self) -> bool:
+        return self.mode == "sim" and self._sim is not None
 
     def now(self) -> datetime:
         with self._lock:
-            if self.mode == "sim" and self._sim is not None:
-                elapsed = time.monotonic() - self._set_at
-                if elapsed < STALE_AFTER_S:
-                    # advance smoothly between ticks at the simulator's speed
-                    return self._sim + timedelta(seconds=elapsed * self._speed)
+            if self._is_sim():
+                elapsed = min(time.monotonic() - self._set_at, MAX_EXTRAPOLATE_S)
+                return self._sim + timedelta(seconds=elapsed * self._speed)
         return datetime.now(timezone.utc)
+
+    def plausible_times(self) -> tuple[datetime, ...]:
+        """Times a fresh message could be stamped with: simulated and real.
+        Lets a load test with real timestamps run while a demo clock exists."""
+        wall = datetime.now(timezone.utc)
+        return (self.now(), wall) if self.simulated() else (wall,)
