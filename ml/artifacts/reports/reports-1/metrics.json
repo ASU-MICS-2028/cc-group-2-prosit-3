@@ -1,0 +1,14 @@
+{
+  "name": "reports",
+  "version": "reports-1",
+  "trainedAt": "2026-12-05T23:18:45+00:00",
+  "metrics": {
+    "category_accuracy": 0.697,
+    "category_macro_f1": 0.56,
+    "urgency_accuracy": 0.815,
+    "urgent_recall": 0.78,
+    "train_notes": 1140,
+    "test_notes": 330,
+    "unseen_templates": 11
+  }
+}

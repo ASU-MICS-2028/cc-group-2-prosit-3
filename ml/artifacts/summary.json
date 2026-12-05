@@ -1,0 +1,158 @@
+{
+  "data": {
+    "from": "2022-12-06 00:00:00+00:00",
+    "to": "2026-12-04 23:45:00+00:00",
+    "readings": 2630967
+  },
+  "split": {
+    "train_until": "2025-09-10 23:45:00+00:00",
+    "calibrate_until": "2026-03-09 23:45:00+00:00",
+    "test_from": "2026-03-09 23:45:00+00:00"
+  },
+  "flood": {
+    "flood-1": {
+      "precision": 0.911,
+      "recall": 0.647,
+      "false_alarm_hours": 5.0,
+      "positives": 317,
+      "rows": 51840,
+      "roc_auc": 0.903,
+      "pr_auc": 0.716,
+      "events": 21,
+      "events_warned": 12,
+      "median_lead_minutes": 52.5,
+      "features": [
+        "drain_max",
+        "drain_mean",
+        "drain_rise_30m",
+        "drain_rise_60m",
+        "rain_now",
+        "rain_trend_30m",
+        "rain_1h_mm",
+        "rain_3h_mm",
+        "rain_fc_2h_mm",
+        "hour_sin",
+        "hour_cos",
+        "month_sin",
+        "month_cos",
+        "is_market"
+      ],
+      "threshold": 0.4,
+      "rule_of_thumb": {
+        "precision": 0.464,
+        "recall": 0.543,
+        "false_alarm_hours": 49.8,
+        "positives": 317,
+        "rows": 51840,
+        "events": 21,
+        "events_warned": 13,
+        "median_lead_minutes": 15.0
+      }
+    },
+    "flood-2": {
+      "precision": 0.938,
+      "recall": 0.574,
+      "false_alarm_hours": 3.0,
+      "positives": 317,
+      "rows": 51840,
+      "roc_auc": 0.899,
+      "pr_auc": 0.645,
+      "events": 21,
+      "events_warned": 11,
+      "median_lead_minutes": 30.0,
+      "features": [
+        "drain_max",
+        "drain_mean",
+        "drain_rise_30m",
+        "drain_rise_60m",
+        "rain_now",
+        "rain_trend_30m",
+        "rain_1h_mm",
+        "rain_3h_mm",
+        "rain_fc_2h_mm",
+        "hour_sin",
+        "hour_cos",
+        "month_sin",
+        "month_cos",
+        "is_market",
+        "bins_full_now",
+        "overflow_bin_hours_24h",
+        "overflow_bin_hours_7d"
+      ],
+      "threshold": 0.4,
+      "rule_of_thumb": {
+        "precision": 0.464,
+        "recall": 0.543,
+        "false_alarm_hours": 49.8,
+        "positives": 317,
+        "rows": 51840,
+        "events": 21,
+        "events_warned": 13,
+        "median_lead_minutes": 15.0
+      }
+    },
+    "production": "flood-1",
+    "shadow": "flood-2"
+  },
+  "bins": {
+    "cases": 8013,
+    "mae_hours": 2.85,
+    "within_1h": 0.508,
+    "baseline_straight_line_mae_hours": 9.35
+  },
+  "air": {
+    "1-6h": {
+      "mae": 4.3,
+      "mae_persistence": 10.4,
+      "mae_same_hour_yesterday": 6.3,
+      "band_accuracy": 0.868
+    },
+    "7-24h": {
+      "mae": 4.4,
+      "mae_persistence": 11.2,
+      "mae_same_hour_yesterday": 6.3,
+      "band_accuracy": 0.866
+    },
+    "25-48h": {
+      "mae": 4.4,
+      "mae_persistence": 11.1,
+      "mae_same_hour_yesterday": 6.3,
+      "band_accuracy": 0.865
+    },
+    "range_coverage": 0.795
+  },
+  "anomaly": {
+    "stuck": {
+      "faults": 51,
+      "caught": 40,
+      "recall": 0.784
+    },
+    "spike": {
+      "faults": 250,
+      "caught": 172,
+      "recall": 0.688
+    },
+    "drift": {
+      "faults": 37,
+      "caught": 15,
+      "recall": 0.405
+    },
+    "dropout": {
+      "faults": 85,
+      "caught": 85,
+      "recall": 1.0
+    },
+    "detections": 337,
+    "precision": 0.938
+  },
+  "reports": {
+    "category_accuracy": 0.697,
+    "category_macro_f1": 0.56,
+    "urgency_accuracy": 0.815,
+    "urgent_recall": 0.78,
+    "train_notes": 1140,
+    "test_notes": 330,
+    "unseen_templates": 11
+  },
+  "seconds": 86
+}

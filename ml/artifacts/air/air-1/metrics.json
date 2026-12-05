@@ -1,0 +1,26 @@
+{
+  "name": "air",
+  "version": "air-1",
+  "trainedAt": "2026-12-05T23:18:32+00:00",
+  "metrics": {
+    "1-6h": {
+      "mae": 4.3,
+      "mae_persistence": 10.4,
+      "mae_same_hour_yesterday": 6.3,
+      "band_accuracy": 0.868
+    },
+    "7-24h": {
+      "mae": 4.4,
+      "mae_persistence": 11.2,
+      "mae_same_hour_yesterday": 6.3,
+      "band_accuracy": 0.866
+    },
+    "25-48h": {
+      "mae": 4.4,
+      "mae_persistence": 11.1,
+      "mae_same_hour_yesterday": 6.3,
+      "band_accuracy": 0.865
+    },
+    "range_coverage": 0.795
+  }
+}

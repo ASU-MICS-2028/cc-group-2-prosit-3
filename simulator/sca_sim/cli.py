@@ -37,6 +37,7 @@ from .messages import (
 from .registry import load_registry
 from .scenarios import SCENARIOS, Scenario, climate
 from .uplink import CsvUplink, MqttUplink, Outage, OutageUplink, TlsConfig, Uplink
+from .forecast import FORECAST_TOPIC, forecast_mm
 from .weather import WithExtraStorms
 
 log = logging.getLogger("sca_sim")
@@ -143,6 +144,17 @@ def cmd_run(a: argparse.Namespace) -> None:
             "rain": fleet.world.rain_now,
         }))
 
+    def publish_forecasts() -> None:
+        """What the (simulated) Met agency forecasts for the next 2 and 6 hours, per zone."""
+        for zone in fleet.world.zone_ids:
+            future = [rain.rain(zone, t + timedelta(minutes=k)) for k in range(5, 6 * 60 + 1, 5)]
+            mm2, mm6 = sum(future[:24]) * 5 / 60, sum(future) * 5 / 60
+            control.publish(FORECAST_TOPIC.format(zone=zone), encode({
+                "v": 1, "zoneId": zone, "issuedAt": iso(t),
+                "rain2hMm": forecast_mm(mm2, zone, t, a.seed), "rain6hMm": forecast_mm(mm6, zone, t, a.seed),
+                "source": "simulated forecast", "simulated": True,
+            }), retain=True)
+
     def handle(kind: str, m: dict) -> None:
         if kind == "cmd":
             sid = m["sensorId"]
@@ -190,10 +202,12 @@ def cmd_run(a: argparse.Namespace) -> None:
             fleet.step(t, dt)
             control.publish(CLOCK_TOPIC, encode({"ts": iso(t), "speed": a.speed, "scenario": a.scenario}), retain=True)
             publish_state()
+            if t.minute % 15 == 0:
+                publish_forecasts()
             if t.minute < dt:  # once per simulated hour
-                rain = ", ".join(f"{z} {v:.1f}" for z, v in fleet.world.rain_now.items())
+                rain_text = ", ".join(f"{z} {v:.1f}" for z, v in fleet.world.rain_now.items())
                 backlog = {g: gw.backlog() for g, gw in fleet.gateways.items()}
-                log.info("%s rain mm/h: %s | backlog %s", iso(t), rain, backlog)
+                log.info("%s rain mm/h: %s | backlog %s", iso(t), rain_text, backlog)
             dt = 1 if a.speed <= 120 else fleet.next_dt()
             t += timedelta(minutes=dt)
             # pace: simulated time advances `speed` times faster than real time

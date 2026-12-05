@@ -2,7 +2,7 @@
 COMPOSE := docker compose
 SENSORS ?= 2000
 
-.PHONY: help up down reset logs ps data demo outage stress test
+.PHONY: help up down reset logs ps data demo outage stress test train twin
 
 help:  ## show this list
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-8s %s\n", $$1, $$2}'
@@ -21,7 +21,7 @@ reset:  ## stop everything and DELETE the database and broker data
 	$(COMPOSE) down -v
 
 logs:  ## follow simulator and ingest logs
-	$(COMPOSE) logs -f simulator ingest
+	$(COMPOSE) logs -f simulator ingest ml-worker
 
 ps:  ## list running services
 	$(COMPOSE) ps
@@ -44,6 +44,13 @@ stress:  ## load test: $(SENSORS) fake sensors x 1 reading/min for 2 min, then s
 	$(COMPOSE) run --rm ingest sca-backend metrics --minutes 4
 	$(COMPOSE) run --rm ingest sca-backend stress-setup --remove
 
+train:  ## retrain every model on data/ (after make data) and publish the versions
+	$(COMPOSE) run --rm ml-worker sh -c "sca-ml train --data /data && sca-ml publish"
+
+twin:  ## digital twin: today's collection routine vs the AI plan, 60 days of rainy season
+	$(COMPOSE) run --rm ml-worker sca-ml twin --days 60 --start 2026-05-01
+
 test:  ## run all automated tests (needs Python 3.11+; DB tests need TEST_DATABASE_URL)
 	cd simulator && pip install -q -e ".[dev]" && pytest -q
 	cd backend && pip install -q -e ".[dev]" && pytest -q
+	cd ml && pip install -q -e ".[dev]" && pytest -q

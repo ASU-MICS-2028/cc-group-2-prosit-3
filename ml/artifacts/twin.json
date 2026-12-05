@@ -1,0 +1,40 @@
+{
+  "period": {
+    "start": "2026-05-01",
+    "days": 60,
+    "seed": 7
+  },
+  "today": {
+    "bin_overflow_hours": 5773.2,
+    "drain_act_now_hours": 51.8,
+    "drain_overflow_hours": 24.3,
+    "burning_bin_hours": 479.8,
+    "pm25_makola_mean": 45.0,
+    "drain_blockage_end_makola": 0.672,
+    "pickups": 464,
+    "truck_rounds": 86,
+    "truck_km": 431.1
+  },
+  "ai": {
+    "bin_overflow_hours": 4410.2,
+    "drain_act_now_hours": 51.0,
+    "drain_overflow_hours": 23.7,
+    "burning_bin_hours": 233.0,
+    "pm25_makola_mean": 42.1,
+    "drain_blockage_end_makola": 0.652,
+    "pickups": 460,
+    "truck_rounds": 170,
+    "truck_km": 626.4
+  },
+  "change_percent": {
+    "bin_overflow_hours": -23.6,
+    "drain_act_now_hours": -1.5,
+    "drain_overflow_hours": -2.5,
+    "burning_bin_hours": -51.4,
+    "pm25_makola_mean": -6.4,
+    "drain_blockage_end_makola": -3.0,
+    "pickups": -0.9,
+    "truck_rounds": 97.7,
+    "truck_km": 45.3
+  }
+}
