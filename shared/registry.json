@@ -1,0 +1,420 @@
+{
+  "version": 1,
+  "note": "Single source of truth for zones, gateways and sensors. Read by the simulator, the database seed and the API. Coordinates match frontend/src/data/mock.ts.",
+  "zones": [
+    {
+      "id": "east-legon",
+      "code": "EL",
+      "name": "East Legon",
+      "kind": "Residential",
+      "outline": [
+        [
+          5.652,
+          -0.178
+        ],
+        [
+          5.651,
+          -0.15
+        ],
+        [
+          5.64,
+          -0.143
+        ],
+        [
+          5.626,
+          -0.148
+        ],
+        [
+          5.624,
+          -0.17
+        ],
+        [
+          5.632,
+          -0.181
+        ]
+      ],
+      "subscribers": 860,
+      "collectors": 4,
+      "depot": [
+        5.635,
+        -0.1585
+      ]
+    },
+    {
+      "id": "makola",
+      "code": "MK",
+      "name": "Makola Market",
+      "kind": "Market / commerce",
+      "outline": [
+        [
+          5.5565,
+          -0.2135
+        ],
+        [
+          5.5568,
+          -0.204
+        ],
+        [
+          5.5505,
+          -0.201
+        ],
+        [
+          5.545,
+          -0.2045
+        ],
+        [
+          5.5452,
+          -0.2125
+        ]
+      ],
+      "subscribers": 1240,
+      "collectors": 6,
+      "depot": [
+        5.556,
+        -0.212
+      ]
+    }
+  ],
+  "gateways": [
+    {
+      "id": "GW-EL-01",
+      "zoneId": "east-legon",
+      "lat": 5.639,
+      "lng": -0.161
+    },
+    {
+      "id": "GW-MK-01",
+      "zoneId": "makola",
+      "lat": 5.5525,
+      "lng": -0.208
+    }
+  ],
+  "sensors": [
+    {
+      "id": "DL-EL-01",
+      "type": "drain",
+      "zoneId": "east-legon",
+      "place": "Lagos Ave culvert",
+      "lat": 5.6395,
+      "lng": -0.1652,
+      "battery": 91,
+      "gatewayId": "GW-EL-01",
+      "sim": {
+        "dryLevel": 18,
+        "catchment": 0.5
+      }
+    },
+    {
+      "id": "DL-EL-02",
+      "type": "drain",
+      "zoneId": "east-legon",
+      "place": "Boundary Rd drain",
+      "lat": 5.6448,
+      "lng": -0.1561,
+      "battery": 77,
+      "gatewayId": "GW-EL-01",
+      "sim": {
+        "dryLevel": 22,
+        "catchment": 0.39
+      }
+    },
+    {
+      "id": "DL-EL-03",
+      "type": "drain",
+      "zoneId": "east-legon",
+      "place": "American House junction",
+      "lat": 5.6331,
+      "lng": -0.1702,
+      "battery": 64,
+      "gatewayId": "GW-EL-01",
+      "sim": {
+        "dryLevel": 20,
+        "catchment": 0.62
+      }
+    },
+    {
+      "id": "DL-EL-04",
+      "type": "drain",
+      "zoneId": "east-legon",
+      "place": "Okpoi Gonno stream",
+      "lat": 5.6302,
+      "lng": -0.1528,
+      "battery": 88,
+      "gatewayId": "GW-EL-01",
+      "sim": {
+        "dryLevel": 15,
+        "catchment": 0.32
+      }
+    },
+    {
+      "id": "BF-EL-01",
+      "type": "bin",
+      "zoneId": "east-legon",
+      "place": "A&C Mall bin bay",
+      "lat": 5.6362,
+      "lng": -0.1611,
+      "battery": 70,
+      "gatewayId": "GW-EL-01",
+      "sim": {
+        "startFill": 12,
+        "peakRate": 5.44
+      }
+    },
+    {
+      "id": "BF-EL-02",
+      "type": "bin",
+      "zoneId": "east-legon",
+      "place": "Lagos Ave shops",
+      "lat": 5.6412,
+      "lng": -0.1667,
+      "battery": 82,
+      "gatewayId": "GW-EL-01",
+      "sim": {
+        "startFill": 8,
+        "peakRate": 4.16
+      }
+    },
+    {
+      "id": "BF-EL-03",
+      "type": "bin",
+      "zoneId": "east-legon",
+      "place": "Mensah Wood St",
+      "lat": 5.6467,
+      "lng": -0.1702,
+      "battery": 59,
+      "gatewayId": "GW-EL-01",
+      "sim": {
+        "startFill": 10,
+        "peakRate": 4.64
+      }
+    },
+    {
+      "id": "BF-EL-04",
+      "type": "bin",
+      "zoneId": "east-legon",
+      "place": "Boundary Rd market",
+      "lat": 5.6284,
+      "lng": -0.1625,
+      "battery": 4,
+      "gatewayId": "GW-EL-01",
+      "sim": {
+        "startFill": 30,
+        "peakRate": 4.8
+      }
+    },
+    {
+      "id": "AQ-EL-01",
+      "type": "air",
+      "zoneId": "east-legon",
+      "place": "Lagos Ave",
+      "lat": 5.6383,
+      "lng": -0.1631,
+      "battery": 95,
+      "gatewayId": "GW-EL-01",
+      "sim": {
+        "background": 17
+      }
+    },
+    {
+      "id": "AQ-EL-02",
+      "type": "air",
+      "zoneId": "east-legon",
+      "place": "Boundary Rd",
+      "lat": 5.6431,
+      "lng": -0.1532,
+      "battery": 72,
+      "gatewayId": "GW-EL-01",
+      "sim": {
+        "background": 20
+      }
+    },
+    {
+      "id": "DL-MK-01",
+      "type": "drain",
+      "zoneId": "makola",
+      "place": "Kojo Thompson Rd drain",
+      "lat": 5.5528,
+      "lng": -0.2098,
+      "battery": 81,
+      "gatewayId": "GW-MK-01",
+      "sim": {
+        "dryLevel": 26,
+        "catchment": 0.66
+      }
+    },
+    {
+      "id": "DL-MK-02",
+      "type": "drain",
+      "zoneId": "makola",
+      "place": "Okaishie main drain",
+      "lat": 5.5541,
+      "lng": -0.2068,
+      "battery": 69,
+      "gatewayId": "GW-MK-01",
+      "sim": {
+        "dryLevel": 24,
+        "catchment": 0.71
+      }
+    },
+    {
+      "id": "DL-MK-03",
+      "type": "drain",
+      "zoneId": "makola",
+      "place": "Kinbu Rd culvert",
+      "lat": 5.5487,
+      "lng": -0.2041,
+      "battery": 90,
+      "gatewayId": "GW-MK-01",
+      "sim": {
+        "dryLevel": 20,
+        "catchment": 0.46
+      }
+    },
+    {
+      "id": "DL-MK-04",
+      "type": "drain",
+      "zoneId": "makola",
+      "place": "Odaw side channel",
+      "lat": 5.5498,
+      "lng": -0.2118,
+      "battery": 76,
+      "gatewayId": "GW-MK-01",
+      "sim": {
+        "dryLevel": 30,
+        "catchment": 0.58
+      }
+    },
+    {
+      "id": "BF-MK-01",
+      "type": "bin",
+      "zoneId": "makola",
+      "place": "Market square north",
+      "lat": 5.5533,
+      "lng": -0.2081,
+      "battery": 85,
+      "gatewayId": "GW-MK-01",
+      "sim": {
+        "startFill": 12,
+        "peakRate": 11.52
+      }
+    },
+    {
+      "id": "BF-MK-02",
+      "type": "bin",
+      "zoneId": "makola",
+      "place": "Market square south",
+      "lat": 5.5509,
+      "lng": -0.2077,
+      "battery": 78,
+      "gatewayId": "GW-MK-01",
+      "sim": {
+        "startFill": 10,
+        "peakRate": 10.88
+      }
+    },
+    {
+      "id": "BF-MK-03",
+      "type": "bin",
+      "zoneId": "makola",
+      "place": "Okaishie lorry stop",
+      "lat": 5.5552,
+      "lng": -0.2056,
+      "battery": 66,
+      "gatewayId": "GW-MK-01",
+      "sim": {
+        "startFill": 15,
+        "peakRate": 12.0
+      }
+    },
+    {
+      "id": "BF-MK-04",
+      "type": "bin",
+      "zoneId": "makola",
+      "place": "Kinbu Rd stalls",
+      "lat": 5.5476,
+      "lng": -0.2058,
+      "battery": 91,
+      "gatewayId": "GW-MK-01",
+      "sim": {
+        "startFill": 8,
+        "peakRate": 8.64
+      }
+    },
+    {
+      "id": "BF-MK-05",
+      "type": "bin",
+      "zoneId": "makola",
+      "place": "Kojo Thompson Rd stalls",
+      "lat": 5.5517,
+      "lng": -0.2109,
+      "battery": 73,
+      "gatewayId": "GW-MK-01",
+      "sim": {
+        "startFill": 9,
+        "peakRate": 9.76
+      }
+    },
+    {
+      "id": "BF-MK-06",
+      "type": "bin",
+      "zoneId": "makola",
+      "place": "Fish and meat section",
+      "lat": 5.5494,
+      "lng": -0.2093,
+      "battery": 62,
+      "gatewayId": "GW-MK-01",
+      "sim": {
+        "startFill": 14,
+        "peakRate": 12.48
+      }
+    },
+    {
+      "id": "AQ-MK-01",
+      "type": "air",
+      "zoneId": "makola",
+      "place": "Market square",
+      "lat": 5.5521,
+      "lng": -0.2087,
+      "battery": 87,
+      "gatewayId": "GW-MK-01",
+      "sim": {
+        "background": 38
+      }
+    },
+    {
+      "id": "AQ-MK-02",
+      "type": "air",
+      "zoneId": "makola",
+      "place": "Kinbu Rd",
+      "lat": 5.5481,
+      "lng": -0.2049,
+      "battery": 15,
+      "gatewayId": "GW-MK-01",
+      "sim": {
+        "background": 33
+      }
+    },
+    {
+      "id": "RG-EL-01",
+      "type": "rain",
+      "zoneId": "east-legon",
+      "place": "East Legon rain gauge",
+      "lat": 5.64,
+      "lng": -0.16,
+      "battery": 93,
+      "gatewayId": "GW-EL-01",
+      "sim": {}
+    },
+    {
+      "id": "RG-MK-01",
+      "type": "rain",
+      "zoneId": "makola",
+      "place": "Makola rain gauge",
+      "lat": 5.552,
+      "lng": -0.207,
+      "battery": 88,
+      "gatewayId": "GW-MK-01",
+      "sim": {}
+    }
+  ]
+}

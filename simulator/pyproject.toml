@@ -1,0 +1,25 @@
+[project]
+name = "sca-sim"
+version = "0.1.0"
+description = "SmartCity Accra: simulated sensors and edge gateway"
+requires-python = ">=3.11"
+dependencies = [
+  "numpy>=1.26",
+  "paho-mqtt>=2.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.scripts]
+sca-sim = "sca_sim.cli:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["sca_sim*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
