@@ -40,6 +40,7 @@ COMMAND_TOPIC_FILTER = f"{TOPIC_ROOT}/cmd/#"  # e.g. sca/v1/cmd/bin/BF-MK-02/emp
 # reports what it did. (A real deployment has no simulator, so no such topics.)
 SIM_CONTROL_TOPIC = f"{TOPIC_ROOT}/sim/control"
 SIM_EVENTS_TOPIC = f"{TOPIC_ROOT}/sim/events"
+SIM_STATE_TOPIC = f"{TOPIC_ROOT}/sim/state"  # the simulator's own view of its gateways (demo only)
 
 
 def reading_message(
