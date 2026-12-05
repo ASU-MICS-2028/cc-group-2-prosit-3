@@ -1,0 +1,51 @@
+[project]
+name = "sca-core"
+version = "0.1.0"
+description = "SmartCity Accra backend core: data contract models and rules"
+requires-python = ">=3.12"
+dependencies = [
+    "email-validator>=2.2",
+    "fastapi>=0.115",
+    "mangum>=0.19",
+    "psycopg-pool>=3.2",
+    "psycopg[binary]>=3.2",
+    "pydantic>=2.7",
+    "pyjwt[crypto]>=2.9",
+]
+
+[dependency-groups]
+dev = [
+    "httpx2>=2.18.0",
+    "pytest>=8",
+    "ruff>=0.17.6",
+    "uvicorn>=0.55.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["sca_core", "sca_ingest", "sca_api", "sca_jobs"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+filterwarnings = [
+  # Inside mangum (the Lambda adapter), not our code.
+  "ignore:There is no current event loop:DeprecationWarning:mangum",
+]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S", "BLE"]
+ignore = [
+  "S101",   # assert is fine in tests
+  "S608",   # SQL built only from fixed fragments; values are always parameters
+  "B008",   # FastAPI Query()/Body() defaults
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/conftest.py" = ["S603", "S607"]  # starts the local test PostgreSQL

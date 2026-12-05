@@ -37,3 +37,6 @@ dist/
 .vscode/
 .idea/
 .DS_Store
+
+# Course brief (not ours to publish)
+docs/Prosit 3.docx

@@ -1,0 +1,82 @@
+# Backend and simulator checks: lint, tests, and a TimescaleDB end-to-end smoke test.
+name: backend
+
+on:
+  push:
+    paths: ["backend/**", "simulator/**", ".github/workflows/backend.yml"]
+  pull_request:
+    paths: ["backend/**", "simulator/**", ".github/workflows/backend.yml"]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: backend
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: ci
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      SCA_TEST_ADMIN_URL: postgresql://postgres:ci@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --locked
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run pytest -q
+
+  simulator:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: simulator
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --locked
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run pytest -q
+
+  timescaledb:
+    # The tests above use plain PostgreSQL. This checks the schema on the
+    # database we will actually run, and that a demo day loads through ingest.
+    runs-on: ubuntu-latest
+    services:
+      db:
+        image: timescale/timescaledb:latest-pg16
+        env:
+          POSTGRES_PASSWORD: ci
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DB: postgresql://postgres:ci@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --locked
+      - run: psql "$DB" -v ON_ERROR_STOP=1 -f db/schema.sql -f db/seed.sql
+      - name: readings is a hypertable
+        run: |
+          test "$(psql "$DB" -tAc "SELECT count(*) FROM timescaledb_information.hypertables WHERE hypertable_name = 'readings'")" = 1
+      - name: storm day from the simulator, with a Makola outage, through ingest
+        working-directory: simulator
+        run: |
+          uv sync --locked
+          uv run sca-sim --transport direct --db "$DB" --start 2026-11-24T00:00Z --hours 16 \
+            --outage makola@14:30-15:30
+      - name: demo day stored
+        run: |
+          n=$(psql "$DB" -tAc "SELECT count(*) FROM readings")
+          echo "readings: $n"; test "$n" -gt 2000

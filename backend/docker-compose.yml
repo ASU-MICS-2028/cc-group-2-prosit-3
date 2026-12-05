@@ -1,0 +1,23 @@
+# Local TimescaleDB with the schema and seed data loaded on first start.
+#   docker compose up -d
+#   psql postgresql://sca:sca@localhost:5433/sca
+# Delete the volume to start from scratch: docker compose down -v
+services:
+  db:
+    image: timescale/timescaledb:latest-pg16
+    environment:
+      POSTGRES_USER: sca
+      POSTGRES_PASSWORD: sca          # local only, never used in AWS
+      POSTGRES_DB: sca
+      TZ: UTC
+    ports:
+      - "5433:5432"                   # 5433 so it does not clash with a local Postgres
+    volumes:
+      - ./db/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - ./db/seed.sql:/docker-entrypoint-initdb.d/02-seed.sql:ro
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "sca"]
+      interval: 5s
+volumes:
+  pgdata:
