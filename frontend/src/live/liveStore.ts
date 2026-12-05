@@ -1,16 +1,18 @@
 /*
- * Live simulation: listens to the MQTT broker over WebSockets and keeps the
- * newest reading of every sensor, the gateways' status, the simulator clock,
- * and a feed of what is happening. Also sends the demo buttons' commands.
- *
- * This reads the IoT layer directly (the same messages the ingest service
- * receives), so it shows the sensors themselves, before any database or API.
+ * Live simulation data. Subscribes to the MQTT broker over WebSockets and keeps:
+ *  - the newest reading of every sensor (what the cloud receives),
+ *  - the simulator's own view of each gateway (radio traffic, backlog during an outage),
+ *  - a 10-minute timeline per zone for the day strip,
+ *  - a feed of notable events,
+ *  - packets to animate on the network diagram.
+ * The demo buttons publish commands back to the simulator.
  */
 import { reactive } from 'vue'
 import mqtt, { type MqttClient } from 'mqtt'
 import registry from '../../../shared/registry.json'
 
 export type LiveType = 'drain' | 'bin' | 'air' | 'rain'
+export type Level = 'safe' | 'watch' | 'danger' | 'offline'
 
 export interface LiveSensor {
   id: string
@@ -22,19 +24,20 @@ export interface LiveSensor {
   value: number | null
   ts: string | null
   battery: number | null
-  buffered: boolean
-  history: number[] // last values, for the small trend lines
+  history: number[]
+  pulse: number // bumps on every new reading (drives the map ripple)
 }
 
-export interface GatewayState {
+export interface GatewayView {
   id: string
   zoneId: string
-  online: boolean | null
-  stormMode: boolean
+  cloudLink: boolean | null // from the simulator: can this gateway reach the internet?
   backlog: number
-  lastHeardTs: string | null // simulated time of the last message from this zone
-  localAlarms: { sensorId: string; value: number; at: string }[]
-  bufferedSeen: number // messages that arrived late, marked buffered
+  stormMode: boolean
+  radioReceived: number
+  localAlarms: number
+  lastHeardTs: string | null // simulated time of the last message the cloud got from this zone
+  bufferedSeen: number
 }
 
 export interface FeedItem {
@@ -44,127 +47,221 @@ export interface FeedItem {
   kind: 'info' | 'weather' | 'network' | 'action' | 'danger' | 'watch' | 'ok'
 }
 
-export interface RawItem {
+export interface Packet {
   id: number
-  topic: string
-  body: string
+  zoneId: string
+  leg: 'radio' | 'uplink'
+  slot: number // which sensor dot it starts from (radio leg)
+}
+
+export interface Bucket {
+  t: number // minutes since midnight, multiple of 10
+  rain: number
+  drainMax: number | null
+}
+
+export interface Outage {
+  zoneId: string
+  gatewayId: string
+  start: number // minutes since midnight
+  end: number
 }
 
 const BROKER_URL = (import.meta.env.VITE_MQTT_WS as string | undefined) ?? `ws://${location.hostname || 'localhost'}:9001`
-const HISTORY = 40
+const HISTORY = 48
+
+export const ZONES = registry.zones.map((z) => ({
+  id: z.id,
+  name: z.name,
+  kind: z.kind,
+  outline: z.outline as [number, number][],
+}))
 
 export const live = reactive({
   url: BROKER_URL,
   connected: false,
-  error: '' as string,
   clock: null as string | null,
   speed: 0,
-  scenario: '' as string,
+  scenario: '',
   sensors: Object.fromEntries(
     registry.sensors.map((s) => [
       s.id,
       {
         id: s.id, type: s.type as LiveType, zoneId: s.zoneId, place: s.place, lat: s.lat, lng: s.lng,
-        value: null, ts: null, battery: s.battery, buffered: false, history: [],
+        value: null, ts: null, battery: s.battery, history: [], pulse: 0,
       } satisfies LiveSensor,
     ]),
   ) as Record<string, LiveSensor>,
   gateways: Object.fromEntries(
     registry.gateways.map((g) => [
       g.id,
-      { id: g.id, zoneId: g.zoneId, online: null, stormMode: false, backlog: 0, lastHeardTs: null, localAlarms: [], bufferedSeen: 0 } satisfies GatewayState,
+      {
+        id: g.id, zoneId: g.zoneId, cloudLink: null, backlog: 0, stormMode: false, radioReceived: 0,
+        localAlarms: 0, lastHeardTs: null, bufferedSeen: 0,
+      } satisfies GatewayView,
     ]),
-  ) as Record<string, GatewayState>,
+  ) as Record<string, GatewayView>,
+  rain: {} as Record<string, number>,
   feed: [] as FeedItem[],
-  raw: [] as RawItem[],
+  packets: [] as Packet[],
+  timeline: Object.fromEntries(registry.zones.map((z) => [z.id, [] as Bucket[]])) as Record<string, Bucket[]>,
+  outages: [] as Outage[],
+  lastMessage: null as { topic: string; body: string } | null,
   perMinute: 0,
 })
 
-export const ZONES = registry.zones.map((z) => ({ id: z.id, name: z.name, kind: z.kind, outline: z.outline as [number, number][] }))
-
-let client: MqttClient | undefined
-let seq = 0
-const arrivals: number[] = [] // wall-clock times of recent messages, for messages per minute
-const alarmsSeen = new Set<string>()
-
-function addFeed(text: string, kind: FeedItem['kind'], ts = live.clock ?? '') {
-  live.feed.unshift({ id: ++seq, ts, text, kind })
-  if (live.feed.length > 60) live.feed.length = 60
-}
-
-function hhmm(ts: string | null): string {
-  return ts ? ts.slice(11, 16) : '--:--'
-}
-export { hhmm }
-
+/* ------------------------------------------------------------------ helpers */
 const LIMITS: Record<LiveType, { watch: number; danger: number }> = {
   drain: { watch: 60, danger: 80 },
   bin: { watch: 70, danger: 90 },
   air: { watch: 15, danger: 35 },
   rain: { watch: 10, danger: 30 },
 }
+export const limitsFor = (t: LiveType) => LIMITS[t]
 
-export function liveStatus(type: LiveType, value: number | null): 'safe' | 'watch' | 'danger' | 'offline' {
+export function level(type: LiveType, value: number | null): Level {
   if (value === null) return 'offline'
   const l = LIMITS[type]
   return value >= l.danger ? 'danger' : value >= l.watch ? 'watch' : 'safe'
 }
 
-function onReading(m: Record<string, unknown>) {
+export const LEVEL_WORD: Record<Level, string> = { safe: 'Normal', watch: 'Watch', danger: 'Act now', offline: 'No data' }
+
+export function hhmm(ts: string | null): string {
+  return ts ? ts.slice(11, 16) : '--:--'
+}
+function minuteOfDay(ts: string): number {
+  return Number(ts.slice(11, 13)) * 60 + Number(ts.slice(14, 16))
+}
+
+/** Minutes of simulated time since the cloud last heard from this gateway's zone. */
+export function silentMinutes(g: GatewayView): number | null {
+  if (!g.lastHeardTs || !live.clock) return null
+  return Math.round((Date.parse(live.clock) - Date.parse(g.lastHeardTs)) / 60_000)
+}
+
+/* ------------------------------------------------------------------ feed and packets */
+let seq = 0
+const arrivals: number[] = []
+const slotOf = new Map<string, number>()
+for (const z of registry.zones) {
+  registry.sensors.filter((s) => s.zoneId === z.id).forEach((s, i) => slotOf.set(s.id, i))
+}
+
+function addFeed(text: string, kind: FeedItem['kind'], ts = live.clock ?? '') {
+  live.feed.unshift({ id: ++seq, ts, text, kind })
+  if (live.feed.length > 80) live.feed.length = 80
+}
+
+let lastUplinkPacket: Record<string, number> = {}
+function spawn(zoneId: string, leg: Packet['leg'], slot = 0) {
+  if (document.hidden) return
+  // keep the animation readable: at most ~4 uplink packets a second per zone
+  if (leg === 'uplink') {
+    const now = performance.now()
+    if (now - (lastUplinkPacket[zoneId] ?? 0) < 250) return
+    lastUplinkPacket[zoneId] = now
+  }
+  const p = { id: ++seq, zoneId, leg, slot }
+  live.packets.push(p)
+  if (live.packets.length > 60) live.packets.splice(0, live.packets.length - 60)
+  window.setTimeout(() => {
+    const i = live.packets.findIndex((x) => x.id === p.id)
+    if (i >= 0) live.packets.splice(i, 1)
+  }, 1400)
+}
+
+/* ------------------------------------------------------------------ timeline */
+function bucket(zoneId: string, ts: string): Bucket {
+  const t = Math.floor(minuteOfDay(ts) / 10) * 10
+  const rows = live.timeline[zoneId]
+  let b = rows[rows.length - 1]
+  if (!b || b.t !== t) {
+    if (b && t < b.t) {
+      // the clock went back (a new run): start the day again
+      rows.length = 0
+      live.outages = live.outages.filter((o) => o.zoneId !== zoneId)
+    }
+    b = { t, rain: 0, drainMax: null }
+    rows.push(b)
+  }
+  return b
+}
+
+/* ------------------------------------------------------------------ message handlers */
+function onReading(m: Record<string, unknown>, zoneId: string) {
   const s = live.sensors[m.sensorId as string]
   if (!s) return
-  const value = typeof m.value === 'number' ? m.value : null
   const ts = m.ts as string
-  if (s.ts && ts < s.ts) {
-    // a late (buffered) message older than what we already show: count it, don't go back in time
-    return
-  }
-  const before = liveStatus(s.type, s.value)
+  const value = typeof m.value === 'number' ? m.value : null
+  if (s.ts && ts < s.ts) return // late buffered copy of an older reading
+  const before = level(s.type, s.value)
   s.value = value
   s.ts = ts
   s.battery = typeof m.battery === 'number' ? m.battery : s.battery
-  s.buffered = Boolean(m.buffered)
+  s.pulse++
   if (value !== null) {
     s.history.push(value)
     if (s.history.length > HISTORY) s.history.shift()
   }
-  const after = liveStatus(s.type, value)
-  if (s.type === 'drain' || s.type === 'bin') {
-    const what = s.type === 'drain' ? 'water level' : 'bin'
-    if (after === 'danger' && before !== 'danger') {
-      addFeed(`${s.id} (${s.place}) ${what} at ${Math.round(value ?? 0)}%: act now`, 'danger', ts)
-    } else if (after === 'watch' && before === 'safe') {
-      addFeed(`${s.id} (${s.place}) ${what} rising: ${Math.round(value ?? 0)}%`, 'watch', ts)
-    } else if (after === 'safe' && before !== 'safe' && before !== 'offline') {
-      addFeed(`${s.id} back to normal (${Math.round(value ?? 0)}%)`, 'ok', ts)
-    }
-  }
-  if (s.type === 'air' && after === 'danger' && before !== 'danger' && (value ?? 0) >= 75) {
-    addFeed(`${s.id} PM2.5 ${Math.round(value ?? 0)} µg/m³: smoke or heavy pollution`, 'danger', ts)
+  const b = bucket(zoneId, ts)
+  if (s.type === 'rain' && value !== null) b.rain = Math.max(b.rain, value)
+  if (s.type === 'drain' && value !== null) b.drainMax = Math.max(b.drainMax ?? 0, value)
+
+  const after = level(s.type, value)
+  const v = Math.round(value ?? 0)
+  if (s.type === 'drain') {
+    if (after === 'danger' && before !== 'danger') addFeed(`${s.place} drain at ${v}%. Act now.`, 'danger', ts)
+    else if (after === 'watch' && before === 'safe') addFeed(`${s.place} drain rising, ${v}%.`, 'watch', ts)
+    else if (after === 'safe' && (before === 'watch' || before === 'danger')) addFeed(`${s.place} drain back to normal.`, 'ok', ts)
+  } else if (s.type === 'bin') {
+    if (v >= 100 && before !== 'offline' && (s.history.at(-2) ?? 0) < 100) addFeed(`${s.place} bin is full and overflowing.`, 'danger', ts)
+    else if (after === 'safe' && before === 'danger') addFeed(`${s.place} bin emptied.`, 'ok', ts)
+  } else if (s.type === 'air' && v >= 75 && (s.history.at(-2) ?? 0) < 75) {
+    addFeed(`PM2.5 at ${s.place} jumped to ${v} µg/m³. Smoke from burning waste?`, 'danger', ts)
   }
 }
 
-function onGatewayStatus(m: Record<string, unknown>) {
-  const g = live.gateways[m.gatewayId as string]
-  if (!g) return
-  const online = m.online !== false
-  if (g.online !== null && g.online !== online) {
-    addFeed(online ? `Gateway ${g.id} is back` : `Gateway ${g.id} went offline`, 'network', m.ts as string)
-  }
-  if (!g.stormMode && m.stormMode === true) addFeed(`Storm mode ON at ${g.id}: drains now report every minute`, 'weather', m.ts as string)
-  if (g.stormMode && m.stormMode === false && online) addFeed(`Storm mode OFF at ${g.id}`, 'weather', m.ts as string)
-  g.online = online
-  g.stormMode = Boolean(m.stormMode)
-  g.backlog = Number(m.backlog ?? 0)
-  const alarms = (m.localAlarms as GatewayState['localAlarms'] | undefined) ?? []
-  for (const a of alarms) {
-    const key = `${a.sensorId}@${a.at}`
-    if (!alarmsSeen.has(key)) {
-      alarmsSeen.add(key)
-      addFeed(`Local alarm raised by ${g.id} while offline: ${a.sensorId} at ${Math.round(a.value)}% (${hhmm(a.at)})`, 'danger', a.at)
+function onSimState(m: Record<string, unknown>) {
+  const gws = (m.gateways ?? {}) as Record<string, Record<string, unknown>>
+  for (const [gid, st] of Object.entries(gws)) {
+    const g = live.gateways[gid]
+    if (!g) continue
+    const delta = Number(st.radioReceived ?? 0) - g.radioReceived
+    if (g.radioReceived > 0 && delta > 0) {
+      const sensors = registry.sensors.filter((s) => s.zoneId === g.zoneId).length
+      for (let i = 0; i < Math.min(delta, 4); i++) spawn(g.zoneId, 'radio', Math.floor(Math.random() * sensors))
     }
+    const link = Boolean(st.cloudLink)
+    if (g.cloudLink === true && !link) addFeed(`${gid} lost its internet link. Saving messages on the device.`, 'network', m.ts as string)
+    if (g.cloudLink === false && link) addFeed(`${gid} is back online. Sending ${Number(st.backlog ?? 0)} saved messages.`, 'network', m.ts as string)
+    if (!g.stormMode && st.stormMode) addFeed(`Storm mode on at ${gid}: drains now report every minute.`, 'weather', m.ts as string)
+    if (g.stormMode && !st.stormMode) addFeed(`Storm mode off at ${gid}.`, 'weather', m.ts as string)
+    if (Number(st.localAlarms ?? 0) > g.localAlarms && !link) {
+      addFeed(`${gid} sounded a local flood alarm. The cloud can't be reached, so the gateway acts alone.`, 'danger', m.ts as string)
+    }
+    g.cloudLink = link
+    g.backlog = Number(st.backlog ?? 0)
+    g.stormMode = Boolean(st.stormMode)
+    g.radioReceived = Number(st.radioReceived ?? 0)
+    g.localAlarms = Number(st.localAlarms ?? 0)
   }
-  g.localAlarms = alarms
+  live.rain = (m.rain ?? {}) as Record<string, number>
+}
+
+function onEvent(m: Record<string, unknown>) {
+  const ts = m.ts as string
+  addFeed(String(m.text), (m.kind as FeedItem['kind']) ?? 'info', ts)
+  if (m.action === 'outage') {
+    const g = live.gateways[m.gatewayId as string]
+    if (g) {
+      const start = minuteOfDay(ts)
+      live.outages.push({ zoneId: g.zoneId, gatewayId: g.id, start, end: start + Number(m.minutes ?? 40) })
+    }
+  } else if (m.action === 'restore') {
+    const now = minuteOfDay(ts)
+    for (const o of live.outages) if (o.gatewayId === m.gatewayId && o.end > now) o.end = now
+  }
 }
 
 function handle(topic: string, payload: Uint8Array) {
@@ -175,46 +272,36 @@ function handle(topic: string, payload: Uint8Array) {
   } catch {
     return
   }
-  arrivals.push(Date.now())
   if (topic === 'sca/v1/sim/clock') {
     live.clock = m.ts as string
     live.speed = Number(m.speed ?? 0)
     live.scenario = String(m.scenario ?? '')
     return
   }
-  live.raw.unshift({ id: ++seq, topic, body: text })
-  if (live.raw.length > 14) live.raw.length = 14
-  if (topic === 'sca/v1/sim/events') {
-    addFeed(String(m.text), (m.kind as FeedItem['kind']) ?? 'info', m.ts as string)
-    return
-  }
-  if (topic.startsWith('sca/v1/gateway/')) {
-    onGatewayStatus(m)
-    return
-  }
+  if (topic === 'sca/v1/sim/state') return onSimState(m)
+  if (topic === 'sca/v1/sim/events') return onEvent(m)
+  arrivals.push(Date.now())
+  live.lastMessage = { topic, body: JSON.stringify(m, null, 2) }
+  if (topic.startsWith('sca/v1/gateway/')) return
   const zoneId = topic.split('/')[2]
   const gw = Object.values(live.gateways).find((g) => g.zoneId === zoneId)
-  if (gw && typeof m.ts === 'string') {
-    if (m.buffered === true) {
-      if (gw.bufferedSeen === 0) addFeed(`Buffered messages arriving from ${gw.id}: data saved during the outage`, 'network', live.clock ?? m.ts)
-      gw.bufferedSeen += 1
-    } else {
-      gw.lastHeardTs = m.ts
-    }
+  if (gw) {
+    if (m.buffered === true) gw.bufferedSeen++
+    else if (typeof m.ts === 'string') gw.lastHeardTs = m.ts
+    spawn(zoneId, 'uplink')
   }
-  if (topic.endsWith('/reading')) onReading(m)
+  if (topic.endsWith('/reading')) onReading(m, zoneId)
 }
 
+let client: MqttClient | undefined
 export function connect() {
   if (client) return
-  client = mqtt.connect(BROKER_URL, { clientId: `live-view-${Math.random().toString(16).slice(2, 8)}`, reconnectPeriod: 2000 })
+  client = mqtt.connect(BROKER_URL, { clientId: `live-${Math.random().toString(16).slice(2, 8)}`, reconnectPeriod: 2000 })
   client.on('connect', () => {
     live.connected = true
-    live.error = ''
     client?.subscribe(['sca/v1/+/+/+/reading', 'sca/v1/gateway/+/status', 'sca/v1/sim/#'])
   })
   client.on('close', () => (live.connected = false))
-  client.on('error', (e) => (live.error = e.message))
   client.on('message', handle)
   window.setInterval(() => {
     const cutoff = Date.now() - 60_000
@@ -223,13 +310,7 @@ export function connect() {
   }, 1000)
 }
 
-/** Minutes of simulated time since we last heard from a zone's gateway (null = never). */
-export function silentMinutes(g: GatewayState): number | null {
-  if (!g.lastHeardTs || !live.clock) return null
-  return Math.round((Date.parse(live.clock) - Date.parse(g.lastHeardTs)) / 60_000)
-}
-
-// ------------------------------------------------------------------ demo buttons
+/* ------------------------------------------------------------------ demo buttons */
 function send(topic: string, body: object) {
   client?.publish(topic, JSON.stringify(body), { qos: 1 })
 }
@@ -240,4 +321,8 @@ export const controls = {
   speed: (speed: number) => send('sca/v1/sim/control', { action: 'speed', speed }),
   emptyBin: (sensorId: string) => send(`sca/v1/cmd/bin/${sensorId}/emptied`, {}),
   cleanDrain: (sensorId: string) => send(`sca/v1/cmd/drain/${sensorId}/cleaned`, {}),
+}
+
+export function slot(sensorId: string): number {
+  return slotOf.get(sensorId) ?? 0
 }

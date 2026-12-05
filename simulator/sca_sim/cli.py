@@ -31,7 +31,7 @@ from pathlib import Path
 
 from .gateway import GatewayStats
 from .messages import (
-    CLOCK_TOPIC, COMMAND_TOPIC_FILTER, SIM_CONTROL_TOPIC, SIM_EVENTS_TOPIC, encode, iso, reading_message,
+    CLOCK_TOPIC, COMMAND_TOPIC_FILTER, SIM_CONTROL_TOPIC, SIM_EVENTS_TOPIC, SIM_STATE_TOPIC, encode, iso, reading_message,
     reading_topic,
 )
 from .registry import load_registry
@@ -125,9 +125,23 @@ def cmd_run(a: argparse.Namespace) -> None:
     clock = {"wall0": time.monotonic(), "sim0": t}
     dt = 1
 
-    def event(text: str, kind: str = "info") -> None:
+    def event(text: str, kind: str = "info", **data: object) -> None:
         log.info("event: %s", text)
-        control.publish(SIM_EVENTS_TOPIC, encode({"ts": iso(t), "kind": kind, "text": text}))
+        control.publish(SIM_EVENTS_TOPIC, encode({"ts": iso(t), "kind": kind, "text": text, **data}))
+
+    def publish_state() -> None:
+        """What is happening inside each gateway, as only the simulator can know it.
+        The live view uses this to draw radio traffic and the backlog during an outage."""
+        control.publish(SIM_STATE_TOPIC, encode({
+            "ts": iso(t),
+            "gateways": {
+                g: {"zoneId": gw.zone_id, "cloudLink": gw.uplink.connected, "backlog": gw.backlog(),
+                    "stormMode": gw.storm_mode, "radioReceived": gw.stats.received,
+                    "forwarded": gw.stats.forwarded + gw.stats.replayed, "localAlarms": gw.stats.local_alarms}
+                for g, gw in fleet.gateways.items()
+            },
+            "rain": fleet.world.rain_now,
+        }))
 
     def handle(kind: str, m: dict) -> None:
         if kind == "cmd":
@@ -146,7 +160,8 @@ def cmd_run(a: argparse.Namespace) -> None:
             peak = float(min(max(m.get("peak", 30), 1), 120))
             hours = float(min(max(m.get("hours", 3), 0.5), 12))
             rain.add(t, hours, {z: peak * (1.1 if z == "makola" else 1.0) for z in zones})
-            event(f"Storm started over {names}: peak about {peak:.0f} mm/h within {hours * 0.3 * 60:.0f} min", "weather")
+            event(f"Storm started over {names}: peak about {peak:.0f} mm/h within {hours * 0.3 * 60:.0f} min", "weather",
+                  action="rain", zones=zones)
         elif action in ("outage", "restore"):
             gid = m.get("gatewayId")
             if gid not in uplinks:
@@ -156,10 +171,11 @@ def cmd_run(a: argparse.Namespace) -> None:
             if action == "outage":
                 minutes = float(min(max(m.get("minutes", 40), 1), 24 * 60))
                 up.outages.append(Outage(t, minutes))
-                event(f"Internet cut at gateway {gid} for {minutes:.0f} simulated minutes", "network")
+                event(f"Internet cut at gateway {gid} for {minutes:.0f} simulated minutes", "network",
+                      action="outage", gatewayId=gid, minutes=minutes)
             else:
                 up.outages = [o for o in up.outages if o.end <= t]
-                event(f"Internet restored at gateway {gid}", "network")
+                event(f"Internet restored at gateway {gid}", "network", action="restore", gatewayId=gid)
         elif action == "speed":
             a.speed = float(min(max(m.get("speed", 60), 1), 600))
             clock["wall0"], clock["sim0"] = time.monotonic(), t
@@ -173,6 +189,7 @@ def cmd_run(a: argparse.Namespace) -> None:
                 handle(*commands.get())
             fleet.step(t, dt)
             control.publish(CLOCK_TOPIC, encode({"ts": iso(t), "speed": a.speed, "scenario": a.scenario}), retain=True)
+            publish_state()
             if t.minute < dt:  # once per simulated hour
                 rain = ", ".join(f"{z} {v:.1f}" for z, v in fleet.world.rain_now.items())
                 backlog = {g: gw.backlog() for g, gw in fleet.gateways.items()}
