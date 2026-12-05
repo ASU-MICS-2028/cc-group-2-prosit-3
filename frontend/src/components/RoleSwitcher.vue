@@ -23,10 +23,23 @@ const ROLES: { id: Role; label: string; hash: string }[] = [
     <div class="segmented" role="group" aria-label="Demo: view as role">
       <a v-for="r in ROLES" :key="r.id" :href="r.hash" :aria-current="r.id === role ? 'page' : undefined">{{ r.label }}</a>
     </div>
+    <a class="live-link" href="#/live" title="Watch the simulated sensors in real time">Live simulation</a>
   </div>
 </template>
 
 <style scoped>
+.live-link {
+  padding: 6px 12px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--line);
+  color: inherit;
+  text-decoration: none;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.live-link:hover {
+  border-color: var(--ink);
+}
 .switcher {
   display: inline-flex;
   align-items: center;

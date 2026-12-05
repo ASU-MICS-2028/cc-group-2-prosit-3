@@ -36,6 +36,10 @@ def gateway_status_topic(gateway_id: str) -> str:
 
 CLOCK_TOPIC = f"{TOPIC_ROOT}/sim/clock"
 COMMAND_TOPIC_FILTER = f"{TOPIC_ROOT}/cmd/#"  # e.g. sca/v1/cmd/bin/BF-MK-02/emptied
+# Demo only: buttons on the live view steer the simulation, and the simulator
+# reports what it did. (A real deployment has no simulator, so no such topics.)
+SIM_CONTROL_TOPIC = f"{TOPIC_ROOT}/sim/control"
+SIM_EVENTS_TOPIC = f"{TOPIC_ROOT}/sim/events"
 
 
 def reading_message(

@@ -88,6 +88,20 @@ services:
       ingest: {condition: service_started}
     restart: "no"
 
+  # The dashboard (Vue). Open http://localhost:5173 ; live simulation at http://localhost:5173/#/live
+  frontend:
+    image: node:22-alpine
+    working_dir: /app/frontend
+    command: ["sh", "-c", "npm install --no-audit --no-fund && npm run dev -- --host 0.0.0.0"]
+    ports: ["5173:5173"]
+    environment:
+      VITE_MQTT_WS: ws://localhost:9001
+    volumes:
+      - .:/app
+      - frontend-node-modules:/app/frontend/node_modules
+    restart: unless-stopped
+
 volumes:
+  frontend-node-modules:
   pg-data:
   mqtt-data:
