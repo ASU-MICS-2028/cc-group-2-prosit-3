@@ -27,7 +27,7 @@ class Settings:
     batch_size: int = field(default_factory=lambda: int(_env("INGEST_BATCH_SIZE", "500")))
     batch_wait_ms: int = field(default_factory=lambda: int(_env("INGEST_BATCH_WAIT_MS", "200")))
     # Login tokens (Stage 3). Local only: AWS uses Cognito-signed tokens instead.
-    jwt_secret: str = field(default_factory=lambda: _env("JWT_SECRET", "dev-only-change-me"))
+    jwt_secret: str = field(default_factory=lambda: _env("JWT_SECRET", "dev-only-secret-change-me-in-production-0123456789"))
     cors_origins: str = field(default_factory=lambda: _env("CORS_ORIGINS", "http://localhost:5173"))
 
 

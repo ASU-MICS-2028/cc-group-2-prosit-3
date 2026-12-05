@@ -95,7 +95,40 @@ def seed(url: str, registry_path: Path) -> None:
                      lat = EXCLUDED.lat, lng = EXCLUDED.lng""",
                 (s["id"], s["type"], s["zoneId"], s["gatewayId"], s["place"], s["lat"], s["lng"], s["battery"]),
             )
+        seed_demo_users(conn)
     log.info("seeded %d zones, %d gateways, %d sensors", len(reg["zones"]), len(reg["gateways"]), len(reg["sensors"]))
+
+
+# Fake staff accounts, the same ones the dashboard mock-up shows (frontend/src/stores/admin.ts).
+# Role labels, not real names: the repository is public.
+DEMO_USERS = [
+    ("U-01", "AMA Officer 1", "ama1@demo.sca", "ama", None, "active", True),
+    ("U-02", "AMA Officer 2", "ama2@demo.sca", "ama", None, "active", True),
+    ("U-03", "NADMO Officer 1", "nadmo1@demo.sca", "nadmo", None, "active", True),
+    ("U-04", "NADMO Officer 2", "nadmo2@demo.sca", "nadmo", None, "invited", False),
+    ("U-05", "Team Makola 1", "makola1@demo.sca", "collector", "makola", "active", False),
+    ("U-06", "Team Makola 2", "makola2@demo.sca", "collector", "makola", "active", False),
+    ("U-07", "Team East Legon 1", "eastlegon1@demo.sca", "collector", "east-legon", "active", False),
+    ("U-08", "Team East Legon 2", "eastlegon2@demo.sca", "collector", "east-legon", "suspended", False),
+    ("U-09", "System Admin", "admin@demo.sca", "admin", None, "active", True),
+]
+DEMO_PASSWORD = "demo1234"  # local demo only; real staff sign in through Cognito
+
+
+def seed_demo_users(conn: psycopg.Connection) -> None:
+    if conn.execute("SELECT to_regclass('users')").fetchone()[0] is None:
+        return  # schema older than migration 002
+    if conn.execute("SELECT count(*) FROM users").fetchone()[0]:
+        return  # never overwrite real changes (suspensions, invites)
+    from .api.auth import hash_password
+
+    pw = hash_password(DEMO_PASSWORD)
+    for uid, name, email, role, zone, status, mfa in DEMO_USERS:
+        conn.execute(
+            """INSERT INTO users (user_id, name, email, role, zone_id, status, mfa, password_hash)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, %s)""",
+            (uid, name, email, role, zone, status, mfa, pw if status == "active" else None),
+        )
 
 
 def seed_stress(url: str, n: int) -> None:

@@ -46,6 +46,9 @@ def clean_db(db_url: str) -> str:
             "SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename NOT IN "
             "('zones', 'gateways', 'sensors', 'schema_migrations')")]
         if tables:
+            conn.execute("SET session_replication_role = replica")  # lets tests empty the append-only audit log
             conn.execute(f"TRUNCATE {', '.join(tables)} RESTART IDENTITY CASCADE")
-        conn.execute("UPDATE sensors SET last_seen_at = NULL, last_seq = NULL")
+            conn.execute("SET session_replication_role = DEFAULT")
+        conn.execute("UPDATE sensors SET last_seen_at = NULL, last_seq = NULL, battery = NULL, in_maintenance = false")
+    seed(db_url, REGISTRY)  # restores the demo users
     return db_url

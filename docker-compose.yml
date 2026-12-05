@@ -7,6 +7,7 @@
 #   mqtt   (Mosquitto)    -> AWS IoT Core
 #   ingest (Python)       -> IoT rule + Kinesis + Lambda
 #   db     (PostgreSQL)   -> Amazon RDS for PostgreSQL
+#   api    (FastAPI)      -> API Gateway + Lambda (or a container on App Runner / ECS)
 
 name: smartcity-accra
 
@@ -59,6 +60,19 @@ services:
     depends_on:
       init: {condition: service_completed_successfully}
       mqtt: {condition: service_started}
+    restart: unless-stopped
+
+  api:
+    <<: *backend
+    command: ["sca-backend", "api", "--port", "8000"]
+    ports: ["8000:8000"]
+    environment:
+      DATABASE_URL: postgresql://sca:sca@db:5432/sca
+      MQTT_HOST: mqtt
+      SCA_CLOCK: sim
+      CORS_ORIGINS: http://localhost:5173,http://localhost:8080
+    depends_on:
+      init: {condition: service_completed_successfully}
     restart: unless-stopped
 
   simulator:
