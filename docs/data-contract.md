@@ -202,6 +202,10 @@ Rainfall is stored the same way, with `type = 'rain'`, one simulated rain gauge 
 | `GET /api/v1/users` · `POST /api/v1/users` · `PATCH /api/v1/users/{id}` | admin | List, invite, suspend/reactivate staff |
 | `PATCH /api/v1/sensors/{sensorId}` | admin | `{ "inMaintenance": true }` |
 | `GET /api/v1/audit?subject=` | ama, admin | Audit entries |
+| `GET /api/v1/dashboard/day?date=` | ama, nadmo, collector, admin | One day for the dashboard in one call: each sensor's hourly values, rain and flood risk per zone per hour, latest flood risk |
+| `GET /api/v1/zones/{zoneId}/status` | public | Flood and air in plain words (citizen app, open data) |
+| `GET /api/v1/open/hourly?days=&format=csv` | public | Hourly zone averages, one hour late, CC BY 4.0 |
+| `GET /api/v1/open/sdg?days=` | public | SDG 11 indicators per zone (11.6.2 PM2.5, 11.6.1 bins over 90%, 11.5 flood hours and people warned) |
 
 ### 6.3 Sensor with health
 ```json
@@ -298,15 +302,17 @@ These match `frontend/src/lib/status.ts`. Change both together.
 
 ## 9. How the frontend maps to this
 
-The frontend currently uses fake data in `frontend/src/data/mock.ts`. Each function will be replaced by one API call:
+`frontend/src/data/backend.ts` polls the API every 4 seconds (through Vite's `/api` proxy). While the
+API answers, the functions in `frontend/src/data/mock.ts` return the platform's data; when it does not,
+they fall back to built-in storm-day data so the screens still open.
 
-| Mock function | API call |
+| Frontend function | API call |
 |---|---|
-| `SENSORS`, `isOffline`, `isLowBattery` | `GET /sensors` |
-| `readingsAt(hour)` | `GET /readings/latest` (live) or `GET /readings` (replay) |
-| `rainAt(zone, hour)` | `GET /rain` |
-| `floodRiskAt(zone, hour)` | `GET /zones/{id}/flood-risk` |
-| `suggestionsAt(hour)` | `GET /suggestions?status=pending` |
-| `stores/approvals.ts` actions | `POST /suggestions/{id}/actions` |
-| `stores/field.ts` | `POST /bins/{id}/emptied`, `POST /reports`, `GET /reports/mine` |
-| `stores/admin.ts` | `/users`, `PATCH /sensors/{id}` |
+| `SENSORS`, `isOffline`, `isLowBattery`, `readingsAt(hour)`, `rainAt`, `floodRiskAt` | `GET /dashboard/day` (the current hour uses each sensor's latest reading and the latest model run) |
+| `suggestionsAt(hour)` | `GET /suggestions?status=all` (today's) |
+| `stores/approvals.ts` open, approve, second approval, reject | `POST /suggestions/{id}/actions`; the audit log comes from `GET /suggestions/{id}` |
+| `stores/approvals.ts` acknowledge (NADMO) | `GET /alerts`, `POST /alerts/{id}/acknowledge` |
+| `stores/field.ts` | `GET /collector/route`, `POST /bins/{id}/emptied`, `POST /reports`, `GET /reports/mine` |
+| `stores/admin.ts` | `GET/POST /users`, `PATCH /users/{id}`, `PATCH /sensors/{id}` |
+| Zone panel air forecast | `GET /zones/{id}/air-forecast` |
+| Open data page (`#/open`) | `/zones/{id}/status`, `/open/sdg`, `/open/hourly` |

@@ -42,8 +42,11 @@ Visual rules and the alert approval workflow are in [docs/design-brief.md](docs/
 | Edge gateway (Raspberry Pi) | **Simulated** in software |
 | Radio network (LoRaWAN) | **Simulated** |
 | AMA, Police, ECG, Ghana Water integrations | **Designed only**, not connected |
-| Cloud pipeline, database, ML, dashboard, apps | Built (in progress) |
-| SMS alert | Planned: real SMS to test numbers only |
+| Pipeline (MQTT → ingest → PostgreSQL), API, ML worker, AI coordinator | **Built**, runs locally with Docker |
+| Dashboard, review screen, NADMO view, collector and citizen apps, admin | **Built**, connected to the API |
+| Open data portal and SDG 11 panel | **Built** (`#/open`), numbers from simulated data |
+| SMS alert | Simulated; real SMS to test numbers if an Arkesel key is set |
+| AWS deployment | Designed; local stack first |
 
 ## Repository layout
 ```
@@ -54,13 +57,29 @@ ml/          prediction models
 frontend/    AMA dashboard + citizen and collector apps
 ```
 
-## Run the dashboard locally
+## Run everything locally
 ```bash
-cd frontend
-npm install
-npm run dev
+make up          # MQTT, database, ingest, API, ML worker, simulator (storm day at 60x), dashboard
 ```
-Then open the address it prints (usually http://localhost:5173).
+Then open http://localhost:5173.
+
+| Address | What it shows |
+|---|---|
+| `#/` | AMA dashboard: map, flood risk (ML), suggestions waiting for approval |
+| `#/review/<id>` | Review screen: evidence, message in English/Twi/Ga, recipients, audit log |
+| `#/nadmo`, `#/collector`, `#/citizen`, `#/admin` | The other roles |
+| `#/live` | Live simulation: every sensor message as it arrives |
+| `#/open` | Open data portal and SDG 11 indicators |
+
+The role switcher logs in with demo accounts (password `demo1234`) so one person can show every role.
+In a real deployment each person signs in themselves.
+
+**Dashboard only, no backend:** `cd frontend && npm install && npm run dev`. If the API is not
+reachable the screens fall back to built-in storm-day data, so the prototype always opens.
+
+**Demo tip:** the simulator runs 60 platform minutes per real minute, so the 10-minute
+"decide or escalate to NADMO" rule is stretched to 10 real minutes (`SCA_ESCALATE_MINUTES=600`).
+Use `SCA_ESCALATE_MINUTES=10 make up` to see the real rule.
 
 ## Team: Storm Surfers
 | Member | Role |

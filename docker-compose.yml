@@ -71,6 +71,7 @@ services:
       DATABASE_URL: postgresql://sca:sca@db:5432/sca
       MQTT_HOST: mqtt
       SCA_CLOCK: sim
+      SCA_ESCALATE_MINUTES: ${SCA_ESCALATE_MINUTES:-600}
       CORS_ORIGINS: http://localhost:5173,http://localhost:8080
     depends_on:
       init: {condition: service_completed_successfully}
@@ -86,6 +87,8 @@ services:
     environment:
       DATABASE_URL: postgresql://sca:sca@db:5432/sca
       SCA_CLOCK: sim
+      # the demo runs 60x faster, so give officers 10 real minutes (600 platform minutes) before escalation
+      SCA_ESCALATE_MINUTES: ${SCA_ESCALATE_MINUTES:-600}
     volumes:
       - ./data:/data
       - ./ml/artifacts:/app/ml/artifacts
@@ -114,6 +117,7 @@ services:
     ports: ["5173:5173"]
     environment:
       VITE_MQTT_WS: ws://localhost:9001
+      API_TARGET: http://api:8000
     volumes:
       - .:/app
       - frontend-node-modules:/app/frontend/node_modules
