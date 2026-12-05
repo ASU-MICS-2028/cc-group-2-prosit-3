@@ -1,0 +1,22 @@
+{
+  "flood": {
+    "production": "flood-1",
+    "shadow": "flood-2"
+  },
+  "bins": {
+    "production": "bins-1",
+    "shadow": null
+  },
+  "air": {
+    "production": "air-1",
+    "shadow": null
+  },
+  "anomaly": {
+    "production": "anomaly-1",
+    "shadow": null
+  },
+  "reports": {
+    "production": "reports-1",
+    "shadow": null
+  }
+}

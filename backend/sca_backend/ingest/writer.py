@@ -23,6 +23,7 @@ class Batch:
     statuses: list[SensorStatus] = field(default_factory=list)
     gateways: list[dict] = field(default_factory=list)
     clock: dict | None = None
+    forecasts: list[dict] = field(default_factory=list)
     rejected: list[tuple[str, str, str]] = field(default_factory=list)  # (topic, reason, payload)
     received: int = 0
 
@@ -75,6 +76,12 @@ def write_batch(conn: psycopg.Connection, b: Batch, received_at: datetime) -> Wr
                      scenario = EXCLUDED.scenario, updated_at = now()""",
                 (b.clock["ts"], b.clock.get("speed", 1.0), b.clock.get("scenario")),
             )
+        for f in b.forecasts:
+            conn.execute(
+                """INSERT INTO weather_forecasts (zone_id, issued_at, rain_2h_mm, rain_6h_mm, source)
+                   VALUES (%(zone_id)s, %(issued_at)s, %(rain_2h_mm)s, %(rain_6h_mm)s, %(source)s)
+                   ON CONFLICT (zone_id, issued_at) DO UPDATE SET rain_2h_mm = EXCLUDED.rain_2h_mm,
+                     rain_6h_mm = EXCLUDED.rain_6h_mm""", f)
         if b.rejected:
             with conn.cursor() as cur:
                 cur.executemany(
