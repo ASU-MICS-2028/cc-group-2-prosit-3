@@ -6,7 +6,7 @@
  */
 import { reactive } from 'vue'
 import type { ZoneId } from '../types'
-import { api, backend, deviceId, onRefresh } from '../data/backend'
+import { api, backend, deviceId, onRefresh, online } from '../data/backend'
 
 const clock = () => new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
 
@@ -17,7 +17,7 @@ export const emptied = reactive<Record<string, string>>({})
 
 export function markEmptied(sensorId: string) {
   emptied[sensorId] = backend.now ? backend.now.toISOString().slice(11, 16) : clock()
-  if (backend.ready) {
+  if (online()) {
     // DEMO: the collector demo account covers Makola.
     void api(`/bins/${sensorId}/emptied`, { role: 'collector', method: 'POST' }).catch(() => {})
   }
@@ -94,7 +94,7 @@ let nextRef = 1042
 
 /** Adds a report. Live mode: sent to the server, which classifies it (NLP) and keeps its status. */
 export function submitReport(r: Omit<CitizenReport, 'ref' | 'status' | 'created'>): string {
-  if (backend.ready) {
+  if (online()) {
     const tmp = `R-…${nextRef++}`
     reports.unshift({ ...r, ref: tmp, status: 'received', created: clock() })
     void api<{ ref: string; createdAt: string }>('/reports', {
