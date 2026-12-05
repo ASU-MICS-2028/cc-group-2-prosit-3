@@ -1,0 +1,79 @@
+# SmartCity Accra: the whole platform on one laptop.
+#
+#   docker compose up --build        start everything (storm-day demo at 60x)
+#   make data                        add a year of history (for the ML models)
+#
+# Local stand-ins for the AWS design:
+#   mqtt   (Mosquitto)    -> AWS IoT Core
+#   ingest (Python)       -> IoT rule + Kinesis + Lambda
+#   db     (PostgreSQL)   -> Amazon RDS for PostgreSQL
+
+name: smartcity-accra
+
+x-backend: &backend
+  build:
+    context: .
+    dockerfile: backend/Dockerfile
+  image: smartcity-accra/backend
+  environment:
+    DATABASE_URL: postgresql://sca:sca@db:5432/sca
+    MQTT_HOST: mqtt
+    SCA_CLOCK: sim
+  volumes:
+    - ./data:/data
+
+services:
+  mqtt:
+    image: eclipse-mosquitto:2
+    ports: ["1883:1883", "9001:9001"]
+    volumes:
+      - ./infra/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - mqtt-data:/mosquitto/data
+    restart: unless-stopped
+
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: sca
+      POSTGRES_PASSWORD: sca
+      POSTGRES_DB: sca
+    ports: ["5432:5432"]
+    volumes: [pg-data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sca -d sca"]
+      interval: 2s
+      retries: 30
+    restart: unless-stopped
+
+  # one-off: create tables and load zones/sensors from shared/registry.json
+  init:
+    <<: *backend
+    command: ["sca-backend", "init"]
+    depends_on:
+      db: {condition: service_healthy}
+    restart: "no"
+
+  ingest:
+    <<: *backend
+    command: ["sca-backend", "ingest"]
+    depends_on:
+      init: {condition: service_completed_successfully}
+      mqtt: {condition: service_started}
+    restart: unless-stopped
+
+  simulator:
+    build:
+      context: .
+      dockerfile: simulator/Dockerfile
+    image: smartcity-accra/simulator
+    command: ["sca-sim", "run", "--scenario", "storm-day", "--speed", "${SIM_SPEED:-60}",
+              "--from-hour", "${SIM_FROM_HOUR:-12}", "--hours", "${SIM_HOURS:-12}", "--mqtt-host", "mqtt"]
+    volumes:
+      - ./data:/data
+    depends_on:
+      ingest: {condition: service_started}
+    restart: "no"
+
+volumes:
+  pg-data:
+  mqtt-data:
