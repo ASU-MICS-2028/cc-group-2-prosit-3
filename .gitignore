@@ -44,6 +44,8 @@ dist/
 build/
 
 # Generated data (re-create with `make data`)
-data/
+# Anchored with a leading slash so source folders such as frontend/src/data/ are not ignored.
+/data/
+ml/data/
 
 frontend/dist-snapshot/
