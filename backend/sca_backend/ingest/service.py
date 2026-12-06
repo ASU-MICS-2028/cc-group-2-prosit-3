@@ -44,6 +44,7 @@ SUBSCRIPTIONS = [
     ("$share/ingest/sca/v1/+/+/+/reading", 1),
     ("$share/ingest/sca/v1/+/+/+/status", 1),
     ("$share/ingest/sca/v1/gateway/+/status", 1),
+    ("$share/ingest/sca/v1/+/forecast", 1),
     ("sca/v1/sim/clock", 0),
 ]
 
@@ -129,6 +130,16 @@ class IngestService:
                     ts = datetime.fromisoformat(msg["ts"].replace("Z", "+00:00"))
                     b.clock = {"ts": ts, "speed": float(msg.get("speed", 1.0)), "scenario": msg.get("scenario")}
                     self.clock.set_sim(ts, b.clock["speed"])
+                elif t.endswith("/forecast") and len(t.split("/")) == 4:
+                    f = json.loads(it.payload)
+                    if f.get("zoneId") != t.split("/")[2]:
+                        raise Invalid("payload does not match topic")
+                    b.forecasts.append({
+                        "zone_id": f["zoneId"],
+                        "issued_at": datetime.fromisoformat(f["issuedAt"].replace("Z", "+00:00")),
+                        "rain_2h_mm": float(f["rain2hMm"]), "rain_6h_mm": float(f["rain6hMm"]),
+                        "source": str(f.get("source", "unknown"))[:60],
+                    })
                 elif t.startswith("sca/v1/gateway/"):
                     g = json.loads(it.payload)
                     if g.get("gatewayId") != t.split("/")[3]:

@@ -29,6 +29,8 @@ from .rules import ESCALATE_AFTER, LOCK_TIMEOUT, sms_parts
 from .sms import SmsSender
 
 OPEN_STATES = ("suggested", "in-review", "edited", "waiting-second")
+# After a decision, how long before the same problem may be suggested again (same or lower severity).
+COOL_DOWN = {"flood": timedelta(hours=2), "waste": timedelta(hours=2), "air": timedelta(hours=4)}
 
 
 def new_id(prefix: str) -> str:
@@ -48,17 +50,29 @@ def create_suggestion(conn: psycopg.Connection, *, kind: str, zone_id: str, titl
                       trigger: dict, evidence: str, confidence: float | None, source: str, now: datetime,
                       draft: dict[str, str], audience: dict, top_factors: list[str] | None = None,
                       plan: dict | None = None) -> str | None:
-    """Insert a suggestion unless one for the same problem is already open.
+    """Insert a suggestion unless one for the same problem is already open or was just decided.
 
-    If the open one is only a "watch" and this is "act now", it is upgraded in place
-    (and its 10-minute escalation clock starts).
+    * Open "watch" + new "act now": the open one is upgraded in place (and, for floods,
+      its 10-minute escalation clock starts).
+    * Decided recently (sent, rejected or expired within the cool-down): no new suggestion
+      of the same or lower severity, so officers are not asked the same question every
+      15 minutes. A higher severity always gets through.
+    * Only flood "act now" suggestions escalate to NADMO when nobody decides in time.
     """
     key = f"{kind}:{zone_id}"
+    rank = {"watch": 1, "danger": 2}
+    recent = conn.execute(
+        """SELECT severity, state FROM suggestions WHERE dedupe_key = %s AND state IN ('sent', 'rejected', 'expired')
+             AND decided_at > %s ORDER BY decided_at DESC LIMIT 1""",
+        (key, now - COOL_DOWN.get(kind, timedelta(hours=1))),
+    ).fetchone()
+    if recent and rank[severity] <= rank[recent["severity"]]:
+        return None
     existing = conn.execute(
         "SELECT id, severity, state FROM suggestions WHERE dedupe_key = %s AND state = ANY(%s)",
         (key, list(OPEN_STATES)),
     ).fetchone()
-    expires = now + ESCALATE_AFTER if severity == "danger" else None
+    expires = now + ESCALATE_AFTER if severity == "danger" and kind == "flood" else None
     if existing:
         if existing["severity"] == "watch" and severity == "danger" and existing["state"] == "suggested":
             conn.execute(
