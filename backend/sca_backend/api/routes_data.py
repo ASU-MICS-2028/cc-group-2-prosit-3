@@ -109,9 +109,13 @@ def rain(request: Request, zone: str, from_: str | None = Query(None, alias="fro
 
 def latest_flood_risk(conn, zone: str, now) -> dict:
     """The newest model output; if the ML worker has not run yet, a simple rule (clearly labelled)."""
+    # the production model's latest output (shadow models are recorded but never shown)
     row = conn.execute(
-        """SELECT * FROM flood_risk WHERE zone_id = %s AND at <= %s AND at > %s
-           ORDER BY at DESC, model_version DESC LIMIT 1""",
+        """SELECT f.* FROM flood_risk f
+           WHERE f.zone_id = %s AND f.at <= %s AND f.at > %s
+             AND (f.model_version IN (SELECT version FROM models WHERE name = 'flood' AND role = 'production')
+                  OR NOT EXISTS (SELECT 1 FROM models WHERE name = 'flood' AND role = 'production'))
+           ORDER BY f.at DESC LIMIT 1""",
         (zone, now, now - timedelta(minutes=45)),
     ).fetchone()
     if row:
@@ -172,3 +176,39 @@ def air_forecast(zone_id: str, request: Request) -> dict:
     hourly = [{"ts": iso(start + timedelta(hours=h)), "pm25": round(avg), "low": round(avg * 0.7),
                "high": round(avg * 1.3)} for h in range(1, 49)]
     return {"zoneId": zone_id, "issuedAt": iso(now), "hourly": hourly, "modelVersion": "persistence-0"}
+
+
+@router.get("/zones/{zone_id}/rain-forecast")
+def rain_forecast(zone_id: str, request: Request) -> dict:
+    """The latest rainfall forecast for the zone (simulated Met agency forecast). Public."""
+    now = rt(request).now()
+    with connection() as conn:
+        row = conn.execute(
+            """SELECT * FROM weather_forecasts WHERE zone_id = %s AND issued_at <= %s
+               ORDER BY issued_at DESC LIMIT 1""", (zone_id, now)).fetchone()
+    if not row:
+        raise ApiError(404, "not_found", "No forecast for this zone yet.")
+    return {"zoneId": zone_id, "issuedAt": iso(row["issued_at"]), "rain2hMm": row["rain_2h_mm"],
+            "rain6hMm": row["rain_6h_mm"], "source": row["source"]}
+
+
+@router.get("/models")
+def models(user: User = Depends(require("ama", "admin"))) -> list[dict]:
+    """Model versions, which is in production or shadow, and how each scored on unseen data."""
+    with connection() as conn:
+        rows = conn.execute("SELECT * FROM models ORDER BY name, role, version").fetchall()
+    return [{"name": r["name"], "version": r["version"], "role": r["role"], "trainedAt": iso(r["trained_at"]),
+             "metrics": r["metrics"]} for r in rows]
+
+
+@router.get("/anomalies")
+def anomalies(request: Request, hours: int = 48, user: User = Depends(require("ama", "admin"))) -> list[dict]:
+    """Sensors the fault detector flagged recently (stuck, spike, drift, silent)."""
+    now = rt(request).now()
+    with connection() as conn:
+        rows = conn.execute(
+            """SELECT a.*, s.zone_id, s.place FROM anomalies a JOIN sensors s USING (sensor_id)
+               WHERE a.detected_at > %s AND a.detected_at <= %s ORDER BY a.detected_at DESC LIMIT 200""",
+            (now - timedelta(hours=max(1, min(hours, 24 * 30))), now)).fetchall()
+    return [{"sensorId": r["sensor_id"], "zoneId": r["zone_id"], "place": r["place"], "kind": r["kind"],
+             "detectedAt": iso(r["detected_at"]), "detail": r["detail"], "modelVersion": r["model_version"]} for r in rows]

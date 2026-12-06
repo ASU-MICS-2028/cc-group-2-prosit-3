@@ -8,6 +8,7 @@
 #   ingest (Python)       -> IoT rule + Kinesis + Lambda
 #   db     (PostgreSQL)   -> Amazon RDS for PostgreSQL
 #   api    (FastAPI)      -> API Gateway + Lambda (or a container on App Runner / ECS)
+#   ml-worker (Python)    -> Lambda on an EventBridge schedule (every 15 minutes)
 
 name: smartcity-accra
 
@@ -71,6 +72,23 @@ services:
       MQTT_HOST: mqtt
       SCA_CLOCK: sim
       CORS_ORIGINS: http://localhost:5173,http://localhost:8080
+    depends_on:
+      init: {condition: service_completed_successfully}
+    restart: unless-stopped
+
+  # predictions, fault detection and the AI coordinator, every 15 (simulated) minutes
+  ml-worker:
+    build:
+      context: .
+      dockerfile: ml/Dockerfile
+    image: smartcity-accra/ml
+    command: ["sh", "-c", "sca-ml publish && sca-ml worker"]
+    environment:
+      DATABASE_URL: postgresql://sca:sca@db:5432/sca
+      SCA_CLOCK: sim
+    volumes:
+      - ./data:/data
+      - ./ml/artifacts:/app/ml/artifacts
     depends_on:
       init: {condition: service_completed_successfully}
     restart: unless-stopped

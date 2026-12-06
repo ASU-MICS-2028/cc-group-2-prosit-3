@@ -1,0 +1,11 @@
+{
+  "name": "bins",
+  "version": "bins-1",
+  "trainedAt": "2026-12-05T23:17:39+00:00",
+  "metrics": {
+    "cases": 8013,
+    "mae_hours": 2.85,
+    "within_1h": 0.508,
+    "baseline_straight_line_mae_hours": 9.35
+  }
+}
