@@ -56,3 +56,15 @@ The simulator listens on `sca/v1/cmd/#`, so actions in the apps change the simul
 | `sca/v1/cmd/drain/{sensorId}/cleaned` | The drain is de-silted (blockage reset) |
 
 It also publishes its clock (retained) on `sca/v1/sim/clock`, so the backend can follow simulated time.
+
+## Demo controls (live view buttons)
+
+The dashboard's **Live simulation** page (`#/live`) sends JSON to `sca/v1/sim/control`; the simulator
+reports what it did on `sca/v1/sim/events`. Demo only: a real deployment has no simulator.
+
+| Message | Effect |
+|---|---|
+| `{"action":"rain","zoneId":"makola","peak":40,"hours":3}` | Starts a storm now (`zoneId` null = both zones) |
+| `{"action":"outage","gatewayId":"GW-MK-01","minutes":40}` | Cuts that gateway's internet (store-and-forward, local alarms) |
+| `{"action":"restore","gatewayId":"GW-MK-01"}` | Ends the outage now |
+| `{"action":"speed","speed":120}` | Changes simulation speed (1-600x) |
