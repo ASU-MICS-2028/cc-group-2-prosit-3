@@ -181,8 +181,11 @@ class MqttUplink:
             client.subscribe(topic, qos=1)
 
     def _handle_disconnect(self, client, userdata, flags, reason_code, properties) -> None:  # noqa: ANN001
-        log.warning("MQTT disconnected (%s); will retry", reason_code)
         self._connected.clear()
+        if reason_code.is_failure:
+            log.warning("MQTT connection lost (%s); retrying", reason_code)
+        else:
+            log.debug("MQTT disconnected cleanly")
 
     def _handle_message(self, client, userdata, msg) -> None:  # noqa: ANN001
         if self._on_message:

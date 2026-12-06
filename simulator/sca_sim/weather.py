@@ -140,3 +140,17 @@ class StormDayRain:
             (t - self.drizzle.start).total_seconds() / 3600.0 / self.drizzle.hours
         )
         return round(main + light, 2)
+
+
+class WithExtraStorms:
+    """Wraps another rain source and adds storms started by hand (the demo's "Make it rain" button)."""
+
+    def __init__(self, inner: RainSource):
+        self.inner = inner
+        self.extra: list[Storm] = []
+
+    def add(self, start: datetime, hours: float, zone_peaks: dict[str, float]) -> None:
+        self.extra.append(Storm(start, hours, zone_peaks, {}))
+
+    def rain(self, zone_id: str, t: datetime) -> float:
+        return round(self.inner.rain(zone_id, t) + sum(s.rain(zone_id, t) for s in self.extra), 2)
