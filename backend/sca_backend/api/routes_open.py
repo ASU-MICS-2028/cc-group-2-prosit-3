@@ -74,9 +74,66 @@ def open_hourly(request: Request, days: int = 7, format: str = "json"):
             "rows": data}
 
 
+SDG_SQL = """
+WITH h AS (
+  SELECT date_trunc('hour', r.ts) AS hour, s.zone_id, s.type, s.sensor_id, max(r.value) AS v
+  FROM readings r JOIN sensors s USING (sensor_id)
+  WHERE r.ts >= %(t0)s AND r.ts < %(t1)s AND s.zone_id <> 'stress'
+  GROUP BY 1, 2, 3, 4
+)
+SELECT z.zone_id,
+  (SELECT avg(v) FROM h WHERE h.zone_id = z.zone_id AND type = 'air') AS pm25_mean,
+  (SELECT count(*) FILTER (WHERE v >= 90)::float / nullif(count(*), 0) FROM h WHERE h.zone_id = z.zone_id AND type = 'bin') AS bin_full_share,
+  (SELECT count(*) FROM h WHERE h.zone_id = z.zone_id AND type = 'bin') AS bin_hours,
+  (SELECT count(DISTINCT hour) FROM h WHERE h.zone_id = z.zone_id AND type = 'drain' AND v >= 80) AS flood_hours,
+  (SELECT count(*) FROM (SELECT date_trunc('day', hour) FROM h WHERE h.zone_id = z.zone_id AND type = 'air'
+     GROUP BY 1 HAVING avg(v) >= 15) d) AS air_days_over,
+  (SELECT count(DISTINCT date_trunc('day', hour)) FROM h WHERE h.zone_id = z.zone_id AND type = 'air') AS air_days,
+  (SELECT coalesce(sum(delivered), 0) FROM alerts a WHERE z.zone_id = ANY(a.zone_ids) AND a.is_public
+     AND a.sent_at >= %(t0)s AND a.sent_at < %(t1)s) AS people_warned,
+  (SELECT count(*) FROM collections c JOIN sensors s USING (sensor_id)
+     WHERE s.zone_id = z.zone_id AND c.at >= %(t0)s AND c.at < %(t1)s) AS bins_emptied
+FROM zones z WHERE z.zone_id <> 'stress' ORDER BY z.zone_id
+"""
+
+
+@router.get("/open/sdg")
+def open_sdg(request: Request, days: int = 30) -> dict:
+    """SDG 11 indicators per zone, worked out from the platform's (simulated) data.
+
+    These are local stand-ins for the official indicators, which are national and yearly:
+      11.6.2  mean PM2.5 (WHO guideline: 5 annual, 15 over 24 h)
+      11.6.1  share of bin-hours with the bin over 90% (waste not under control)
+      11.5    hours with a drain at flood level, and people warned by SMS before it
+    """
+    days = max(1, min(days, 365))
+    t1 = rt(request).now() - OPEN_DELAY
+    t0 = t1 - timedelta(days=days)
+    with connection() as conn:
+        rows = conn.execute(SDG_SQL, {"t0": t0, "t1": t1}).fetchall()
+    zones = []
+    for r in rows:
+        zones.append({
+            "zoneId": r["zone_id"],
+            "pm25Mean": None if r["pm25_mean"] is None else round(r["pm25_mean"], 1),
+            "airDaysOverWho24h": r["air_days_over"], "airDays": r["air_days"],
+            "binFullShare": None if r["bin_full_share"] is None else round(r["bin_full_share"], 3),
+            "binHours": r["bin_hours"], "binsEmptied": r["bins_emptied"],
+            "floodHours": r["flood_hours"], "peopleWarned": r["people_warned"],
+        })
+    return {"period": {"from": iso(t0), "to": iso(t1), "days": days}, "simulated": True,
+            "guidelines": {"pm25Annual": 5, "pm25Daily": 15},
+            "indicators": {
+                "11.6.2": "Annual mean PM2.5 in cities (here: mean over the period, per zone)",
+                "11.6.1": "Municipal solid waste collected and managed (here: share of bin-hours over 90% full, lower is better)",
+                "11.5": "Deaths and people affected by disasters (here: flood-level drain hours and people warned in time)",
+            },
+            "zones": zones}
+
+
 @router.get("/open/summary")
 def open_summary(request: Request) -> dict:
-    """Headline numbers for the open data portal and the SDG 11 panel (filled in Stage 6)."""
+    """Headline numbers for the open data portal."""
     t1 = rt(request).now() - OPEN_DELAY
     t0 = t1 - timedelta(days=30)
     with connection() as conn:

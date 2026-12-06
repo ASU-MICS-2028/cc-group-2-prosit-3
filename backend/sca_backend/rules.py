@@ -6,6 +6,7 @@ same colour for the same value (data contract §6.3, §7). These numbers match
 """
 from __future__ import annotations
 
+import os
 from datetime import datetime, timedelta
 
 THRESHOLDS = {
@@ -17,7 +18,9 @@ THRESHOLDS = {
 }
 OFFLINE_AFTER = timedelta(minutes=45)
 LOW_BATTERY = 20
-ESCALATE_AFTER = timedelta(minutes=10)  # an unreviewed "act now" suggestion goes to NADMO
+# An unreviewed flood "act now" suggestion goes to NADMO after 10 minutes. A sped-up demo
+# (60 platform minutes per real minute) can stretch this with SCA_ESCALATE_MINUTES.
+ESCALATE_AFTER = timedelta(minutes=float(os.environ.get("SCA_ESCALATE_MINUTES", "10")))
 LOCK_TIMEOUT = timedelta(minutes=5)  # an officer's review lock expires if they walk away
 
 

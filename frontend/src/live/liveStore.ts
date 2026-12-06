@@ -7,6 +7,7 @@
  *  - packets to animate on the network diagram.
  * The demo buttons publish commands back to the simulator.
  */
+import { SNAPSHOT } from '../data/backend'
 import { reactive } from 'vue'
 import mqtt, { type MqttClient } from 'mqtt'
 import registry from '../../../shared/registry.json'
@@ -293,8 +294,46 @@ function handle(topic: string, payload: Uint8Array) {
   if (topic.endsWith('/reading')) onReading(m, zoneId)
 }
 
+/*
+ * Playback (snapshot build): replays MQTT messages recorded from a real run, in their original
+ * timing (the run was recorded at 60x). The speed buttons change the playback rate.
+ */
+const recordings = import.meta.glob('../snapshot/live.json', { import: 'default' })
+let playbackRate = 2 // start at 120x so the storm arrives within a minute or two
+let playing = false
+async function playback() {
+  if (playing) return
+  playing = true
+  const rec = ((await recordings['../snapshot/live.json']?.()) ?? []) as [number, string, string][]
+  live.connected = rec.length > 0
+  const enc = new TextEncoder()
+  for (;;) {
+    let i = 0
+    let t = rec[0]?.[0] ?? 0
+    while (i < rec.length) {
+      while (i < rec.length && rec[i][0] <= t) {
+        handle(rec[i][1], enc.encode(rec[i][2]))
+        i++
+      }
+      live.speed = 60 * playbackRate
+      await new Promise((r) => window.setTimeout(r, 100))
+      t += 0.1 * playbackRate
+    }
+    await new Promise((r) => window.setTimeout(r, 3000)) // then start the recording again
+  }
+}
+
 let client: MqttClient | undefined
 export function connect() {
+  if (SNAPSHOT) {
+    void playback()
+    window.setInterval(() => {
+      const cutoff = Date.now() - 60_000
+      while (arrivals.length && arrivals[0] < cutoff) arrivals.shift()
+      live.perMinute = arrivals.length
+    }, 1000)
+    return
+  }
   if (client) return
   client = mqtt.connect(BROKER_URL, { clientId: `live-${Math.random().toString(16).slice(2, 8)}`, reconnectPeriod: 2000 })
   client.on('connect', () => {
@@ -314,11 +353,15 @@ export function connect() {
 function send(topic: string, body: object) {
   client?.publish(topic, JSON.stringify(body), { qos: 1 })
 }
+const playbackSpeed = (sp: number) => {
+  playbackRate = sp / 60
+  live.speed = sp
+}
 export const controls = {
   rain: (zoneId: string | null, peak = 30, hours = 3) => send('sca/v1/sim/control', { action: 'rain', zoneId, peak, hours }),
   outage: (gatewayId: string, minutes = 40) => send('sca/v1/sim/control', { action: 'outage', gatewayId, minutes }),
   restore: (gatewayId: string) => send('sca/v1/sim/control', { action: 'restore', gatewayId }),
-  speed: (speed: number) => send('sca/v1/sim/control', { action: 'speed', speed }),
+  speed: (speed: number) => (SNAPSHOT ? playbackSpeed(speed) : send('sca/v1/sim/control', { action: 'speed', speed })),
   emptyBin: (sensorId: string) => send(`sca/v1/cmd/bin/${sensorId}/emptied`, {}),
   cleanDrain: (sensorId: string) => send(`sca/v1/cmd/drain/${sensorId}/cleaned`, {}),
 }

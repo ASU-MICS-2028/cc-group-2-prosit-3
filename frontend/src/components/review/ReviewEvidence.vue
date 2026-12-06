@@ -29,6 +29,7 @@ const peerProblems = computed(() => peers.value.filter((r) => isOffline(r.sensor
  * nearby sensors agree. The real number will come from Clifford's model.
  */
 const confidence = computed(() => {
+  if (props.s.api?.confidence != null) return props.s.api.confidence // the ML model's calibrated probability
   const over = Math.max(0, (props.s.value - props.s.limit) / props.s.limit)
   const agree = peersOnline.value.length ? peersAgree.value.length / peersOnline.value.length : 0
   return Math.min(0.97, 0.45 + 0.35 * agree + 0.8 * over)
@@ -131,8 +132,16 @@ const chartOption = computed(() => {
       <dt>Confidence</dt>
       <dd>
         <b>{{ confidenceWord }}</b> ({{ confidence.toFixed(2) }})
-        <span class="label">· simulated until the ML model is ready</span>
+        <span class="label">{{ s.api?.confidence != null ? '· from the ML model' : '· simulated (offline mode)' }}</span>
       </dd>
+      <template v-if="s.api?.topFactors?.length">
+        <dt>Why</dt>
+        <dd>{{ s.api.topFactors.join(' · ') }}</dd>
+      </template>
+      <template v-if="s.api?.plan">
+        <dt>Route</dt>
+        <dd>{{ s.api.plan.route.length }} bins · {{ s.api.plan.km }} km · about {{ s.api.plan.minutes }} min</dd>
+      </template>
       <dt>Sensor health</dt>
       <dd>
         Battery {{ sensor.battery }}% · updated {{ sensor.lastSeenMin }} min ago
