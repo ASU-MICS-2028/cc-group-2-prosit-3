@@ -1,0 +1,46 @@
+# SmartCity Accra: common tasks. Run `make help` for the list.
+COMPOSE := docker compose
+SENSORS ?= 2000
+
+.PHONY: help up down reset logs ps data demo outage stress test
+
+help:  ## show this list
+	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-8s %s\n", $$1, $$2}'
+
+up:  ## build and start the platform (storm-day demo from 12:00 at 60x)
+	$(COMPOSE) up -d --build
+	@echo "Started. API docs: http://localhost:8000/docs   Follow the data: make logs"
+
+down:  ## stop everything (keeps the database)
+	$(COMPOSE) down
+
+reset:  ## stop everything and DELETE the database and broker data
+	$(COMPOSE) down -v
+
+logs:  ## follow simulator and ingest logs
+	$(COMPOSE) logs -f simulator ingest
+
+ps:  ## list running services
+	$(COMPOSE) ps
+
+data:  ## generate a year of history (~2 min) and load it into the database
+	$(COMPOSE) run --rm simulator sca-sim backfill --days 365 --out /data/history.csv.gz --truth /data/truth.csv.gz
+	$(COMPOSE) run --rm ingest sca-backend load /data/history.csv.gz
+
+demo:  ## replay the storm day from 14:00 to 19:00 at 60x (5 minutes)
+	$(COMPOSE) run --rm simulator sca-sim run --scenario storm-day --from-hour 14 --hours 5 --speed 60 --mqtt-host mqtt
+
+outage:  ## same, but cut Makola's internet 15:20-16:00 (store-and-forward + local alarm)
+	$(COMPOSE) run --rm simulator sca-sim run --scenario storm-day --from-hour 14 --hours 5 --speed 60 \
+		--outage GW-MK-01@15:20+40 --mqtt-host mqtt
+
+stress:  ## load test: $(SENSORS) fake sensors x 1 reading/min for 2 min, then show throughput
+	$(COMPOSE) run --rm ingest sca-backend stress-setup --sensors $(SENSORS)
+	$(COMPOSE) run --rm simulator sca-sim stress --sensors $(SENSORS) --per-minute 1 --minutes 2 --mqtt-host mqtt
+	@sleep 3
+	$(COMPOSE) run --rm ingest sca-backend metrics --minutes 4
+	$(COMPOSE) run --rm ingest sca-backend stress-setup --remove
+
+test:  ## run all automated tests (needs Python 3.11+; DB tests need TEST_DATABASE_URL)
+	cd simulator && pip install -q -e ".[dev]" && pytest -q
+	cd backend && pip install -q -e ".[dev]" && pytest -q
