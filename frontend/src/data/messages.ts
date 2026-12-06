@@ -21,6 +21,7 @@ export interface Audience {
 }
 
 export function audienceFor(s: Suggestion, scope: 'zone' | 'all'): Audience {
+  if (s.api && scope === 'zone') return s.api.audience // counts from the server's registry
   const zones = scope === 'all' ? ZONES.map((z) => z.id) : [s.zoneId]
   if (s.kind === 'waste') {
     return { label: 'Waste collectors', count: zones.reduce((n, z) => n + COLLECTORS[z], 0), isPublic: false }

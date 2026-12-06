@@ -46,3 +46,4 @@ build/
 # Generated data (re-create with `make data`)
 data/
 
+frontend/dist-snapshot/

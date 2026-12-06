@@ -8,6 +8,7 @@
  */
 import { reactive } from 'vue'
 import type { ZoneId } from '../types'
+import { api, backend, onRefresh, online } from '../data/backend'
 
 export type StaffRole = 'ama' | 'nadmo' | 'collector' | 'admin'
 export type AccountStatus = 'active' | 'suspended' | 'invited'
@@ -64,6 +65,7 @@ let nextId = 10
 
 export function setStatus(u: StaffUser, status: AccountStatus) {
   u.status = status
+  if (online()) void api(`/users/${u.id}`, { role: 'admin', method: 'PATCH', body: { status } }).catch(() => {})
   record(`${status === 'suspended' ? 'Suspended' : 'Reactivated'} ${u.name}`)
 }
 
@@ -71,6 +73,15 @@ export function inviteUser(name: string, role: StaffRole, zone: ZoneScope) {
   // Field workers must be tied to one zone; others may cover all zones.
   const id = `U-${String(nextId++).padStart(2, '0')}`
   users.push({ id, name, role, zone, status: 'invited', mfa: false, lastActive: 'Never' })
+  if (online()) {
+    const email = `${name.toLowerCase().replace(/[^a-z0-9]+/g, '.')}@demo.sca`
+    void api<{ id: string }>('/users', { role: 'admin', method: 'POST', body: { name, email, role, zone } })
+      .then((res) => {
+        const u = users.find((x) => x.id === id)
+        if (u) u.id = res.id
+      })
+      .catch(() => {})
+  }
   record(`Invited ${name} as ${ROLE_LABEL[role]} (${ZONE_LABEL[zone]})`)
 }
 
@@ -80,6 +91,9 @@ export function inviteUser(name: string, role: StaffRole, zone: ZoneScope) {
 export const maintenance = reactive<Record<string, string>>({})
 
 export function toggleMaintenance(sensorId: string) {
+  if (online()) {
+    void api(`/sensors/${sensorId}`, { role: 'admin', method: 'PATCH', body: { inMaintenance: !maintenance[sensorId] } }).catch(() => {})
+  }
   if (maintenance[sensorId]) {
     delete maintenance[sensorId]
     record(`Returned ${sensorId} to service`)
@@ -101,3 +115,27 @@ export const PERMISSIONS: { label: string; roles: Record<StaffRole | 'citizen', 
   { label: 'Manage users and sensors', roles: { ama: false, nadmo: false, collector: false, citizen: false, admin: true } },
   { label: 'See citizen phone numbers', roles: { ama: false, nadmo: false, collector: false, citizen: false, admin: false } },
 ]
+
+/* ---------- Live mode: accounts and maintenance flags from the server ---------- */
+const ago = (iso: string | null, now: number) => {
+  if (!iso) return 'Never'
+  const m = Math.round((now - Date.parse(iso)) / 60_000)
+  return m < 2 ? 'Now' : m < 60 ? `${m} min ago` : m < 48 * 60 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`
+}
+let usersLoaded = false
+onRefresh(async () => {
+  const now = backend.now?.getTime() ?? Date.now()
+  for (const s of backend.sensors) {
+    if (s.inMaintenance && !maintenance[s.sensorId]) maintenance[s.sensorId] = 'earlier'
+    if (!s.inMaintenance && maintenance[s.sensorId]) delete maintenance[s.sensorId]
+  }
+  if (usersLoaded && Math.random() > 0.2) return // the user list changes rarely: refresh about every 20 s
+  try {
+    const list = await api<{ id: string; name: string; role: StaffRole; zone: ZoneScope; status: AccountStatus; mfa: boolean; lastActiveAt: string | null }[]>(
+      '/users', { role: 'admin' })
+    users.splice(0, users.length, ...list.map((u) => ({ id: u.id, name: u.name, role: u.role, zone: u.zone, status: u.status, mfa: u.mfa, lastActive: ago(u.lastActiveAt, now) })))
+    usersLoaded = true
+  } catch {
+    /* keep the list */
+  }
+})

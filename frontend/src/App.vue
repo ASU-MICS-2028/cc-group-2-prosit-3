@@ -16,7 +16,11 @@ import CollectorApp from './components/phone/CollectorApp.vue'
 import CitizenApp from './components/phone/CitizenApp.vue'
 import AdminView from './components/admin/AdminView.vue'
 import LiveView from './live/LiveView.vue'
+import OpenDataView from './components/open/OpenDataView.vue'
 import { isDecided, nadmoAlerts } from './stores/approvals'
+import { SNAPSHOT, backend, onRefresh, platformHour, startBackend } from './data/backend'
+
+startBackend()
 
 /* ---------- Time (shared by every role) ---------- */
 const nowHour = ref(new Date().getHours())
@@ -41,6 +45,21 @@ onMounted(() => {
 onBeforeUnmount(() => window.clearInterval(timer))
 const minutesSinceSync = computed(() => Math.floor((now.value - lastSync.value) / 60_000))
 
+// Live mode: the clock is the platform's (the simulator's in the demo), and data syncs every few seconds.
+onRefresh(() => {
+  const ph = platformHour()
+  if (ph === null) return
+  const wasLive = live.value
+  nowHour.value = ph
+  // follow the clock when the officer is on "now" (or on the first sync), not while they look back in time
+  if (wasLive || firstSync) hour.value = urlHourSet && firstSync ? hour.value : ph
+  firstSync = false
+  now.value = Date.now()
+  lastSync.value = backend.lastSync
+})
+const urlHourSet = location.search.includes('hour')
+let firstSync = true
+
 /* ---------- Page switch from the address (#/nadmo, #/review/<id>, ...) ---------- */
 const hash = ref(location.hash)
 const onHash = () => {
@@ -59,6 +78,7 @@ const role = computed<Role>(() => {
 })
 const reviewId = computed(() => hash.value.match(/^#\/review\/(.+)$/)?.[1])
 const isLive = computed(() => hash.value.startsWith('#/live'))
+const isOpen = computed(() => hash.value.startsWith('#/open'))
 
 /* ---------- AMA and NADMO data ---------- */
 const zone = ref<ZoneId>('makola')
@@ -76,7 +96,12 @@ const bellCount = computed(() => {
 
 <template>
   <!-- Live simulation: the sensors in real time, straight from the MQTT broker -->
+  <p v-if="SNAPSHOT" class="snapshot-note" role="note">
+    Recorded snapshot of the running system ({{ backend.now?.toISOString().slice(0, 10) }} storm, {{ backend.now?.toISOString().slice(11, 16) }}).
+    Clicks work in this browser only.
+  </p>
   <LiveView v-if="isLive" />
+  <OpenDataView v-else-if="isOpen" />
 
   <!-- Phone apps: collector and citizen -->
   <PhoneShell
@@ -149,6 +174,20 @@ const bellCount = computed(() => {
 </template>
 
 <style scoped>
+.snapshot-note {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 2000;
+  max-width: 420px;
+  margin: 0;
+  padding: 6px 14px;
+  border: 1px dashed var(--ink-muted);
+  border-radius: var(--r-pill);
+  background: var(--surface);
+  font-size: 12px;
+  color: var(--ink-muted);
+}
 .app {
   display: grid;
   grid-template-columns: minmax(360px, 420px) 1fr;

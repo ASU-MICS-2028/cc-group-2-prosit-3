@@ -24,6 +24,7 @@ const ROLES: { id: Role; label: string; hash: string }[] = [
       <a v-for="r in ROLES" :key="r.id" :href="r.hash" :aria-current="r.id === role ? 'page' : undefined">{{ r.label }}</a>
     </div>
     <a class="live-link" href="#/live" title="Watch the simulated sensors in real time">Live simulation</a>
+    <a class="live-link" href="#/open" title="Public open data and SDG 11 indicators">Open data</a>
   </div>
 </template>
 

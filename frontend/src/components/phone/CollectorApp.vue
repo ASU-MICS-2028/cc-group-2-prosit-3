@@ -7,7 +7,7 @@ import { THRESHOLDS } from '../../lib/status'
 import { STATUS_HEX } from '../../lib/status'
 import { iconSvg } from '../../lib/icon'
 import { allReviews, reaches } from '../../stores/approvals'
-import { emptied, markEmptied } from '../../stores/field'
+import { emptied, markEmptied, route } from '../../stores/field'
 import StatusChip from '../StatusChip.vue'
 import BottomNav from './BottomNav.vue'
 import BinMap from './BinMap.vue'
@@ -19,12 +19,19 @@ const ZONE: ZoneId = 'makola'
 const zone = ZONES.find((z) => z.id === ZONE)!
 const tab = ref('route')
 
-// Route order: fullest bins first, done bins at the end, bins with no data last.
+// Route order: the server's driving order when connected (AMA-approved plan first, then nearest next),
+// otherwise fullest bins first. Done bins go to the end.
+const position = (id: string) => (route.order.includes(id) ? route.order.indexOf(id) : 999)
 const stops = computed(() =>
   readingsAt(props.hour)
     .filter((r) => r.sensor.zoneId === ZONE && r.sensor.type === 'bin')
     .map((reading) => ({ reading, done: !!emptied[reading.sensor.id] }))
-    .sort((a, b) => Number(a.done) - Number(b.done) || (b.reading.value ?? -1) - (a.reading.value ?? -1)),
+    .sort((a, b) =>
+      Number(a.done) - Number(b.done) ||
+      (route.order.length
+        ? position(a.reading.sensor.id) - position(b.reading.sensor.id)
+        : (b.reading.value ?? -1) - (a.reading.value ?? -1)),
+    ),
 )
 const doneCount = computed(() => stops.value.filter((s) => s.done).length)
 const history = computed(() =>
