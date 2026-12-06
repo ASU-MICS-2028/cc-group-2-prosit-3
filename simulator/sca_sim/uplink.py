@@ -201,6 +201,12 @@ class MqttUplink:
         info = self._client.publish(topic, payload, qos=qos, retain=retain)
         return info.rc == 0
 
-    def close(self) -> None:
-        self._client.loop_stop()
+    def close(self, flush_timeout: float = 15.0) -> None:
+        """Wait for queued messages to be acknowledged, then disconnect cleanly."""
+        import time
+
+        deadline = time.monotonic() + flush_timeout
+        while self.connected and self._client._out_messages and time.monotonic() < deadline:  # noqa: SLF001
+            time.sleep(0.05)
         self._client.disconnect()
+        self._client.loop_stop()

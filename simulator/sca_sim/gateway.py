@@ -68,6 +68,7 @@ class GatewayStats:
     bytes_in: int = 0
     bytes_out: int = 0
     local_alarms: int = 0
+    radio_lost: int = 0  # packets missing from sensors' frame counters (seq gaps on the radio)
 
     def as_dict(self) -> dict[str, int]:
         return dict(self.__dict__)
@@ -111,9 +112,15 @@ class EdgeGateway:
         if s.type == "drain":
             self._drain_sensors.add(s.id)
 
-        if self._last_seq.get(s.id) == pk.seq:
+        last = self._last_seq.get(s.id)
+        if last == pk.seq:
             self.stats.duplicates += 1
             return
+        if last is not None and 0 < pk.seq - last - 1 < 1000:
+            # Every packet (reading or status) bumps the counter, so a jump means
+            # packets were lost on the radio. Measured here because the gateway
+            # sees every frame; the cloud only sees what the gateway forwards.
+            self.stats.radio_lost += pk.seq - last - 1
         self._last_seq[s.id] = pk.seq
 
         if pk.kind == "status":
