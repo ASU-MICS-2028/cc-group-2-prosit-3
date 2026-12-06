@@ -47,9 +47,20 @@ MQTT (a lightweight publish/subscribe protocol for devices) sends each message t
 
 ```
 sca/v1/{zoneId}/{sensorType}/{sensorId}/reading     a measurement
-sca/v1/{zoneId}/{sensorType}/{sensorId}/status      battery and health, every 15 min
-sca/v1/gateway/{gatewayId}/status                   gateway online / buffering
+sca/v1/{zoneId}/{sensorType}/{sensorId}/status      battery and signal, every 60 min
+sca/v1/gateway/{gatewayId}/status                   gateway online / buffering / storm mode (retained, every 5 min)
+sca/v1/sim/clock                                    simulator clock (retained; demo only)
+sca/v1/cmd/bin/{sensorId}/emptied                   platform → field: a bin was emptied
+sca/v1/cmd/drain/{sensorId}/cleaned                 platform → field: a drain was de-silted
 ```
+
+Rain gauges (`RG-EL-01`, `RG-MK-01`) use the same topics with type `rain` and unit `mm/h`.
+
+**Who connects to the broker.** LoRaWAN sensors cannot speak MQTT; they talk by radio to the zone's
+**gateway**, and the gateway is the only device that connects to AWS IoT Core. So each *gateway*
+gets its own X.509 certificate (thing name `GW-MK-01`), and its IoT policy only lets it publish to
+`sca/v1/{its zone}/*` and its own status topic. The gateway also registers an MQTT *last will*:
+if it vanishes, the broker publishes `{"online": false}` on its status topic for it.
 Example: `sca/v1/makola/drain/DL-MK-02/reading`
 
 ### 3.2 Reading message
@@ -77,18 +88,22 @@ Example: `sca/v1/makola/drain/DL-MK-02/reading`
 | `seq` | integer | Counts up by 1 per message from this sensor. Gaps mean lost messages; repeats mean duplicates the backend should drop. |
 | `buffered` | boolean | `true` if the gateway stored this during an outage and sent it later |
 
-### 3.3 How often sensors report
+### 3.3 How often sensors measure, and what the gateway forwards
 
-| Type | Normal | During a storm (rain > 10 mm/h) |
-|---|---|---|
-| Drain | every 5 min | every 1 min |
-| Bin | every 15 min | every 15 min |
-| Air | every 10 min | every 10 min |
+| Type | Measures | During a storm (rain ≥ 10 mm/h) | Gateway forwards |
+|---|---|---|---|
+| Drain | every 5 min | every 1 min | on a change of ≥ 2 points or every 30 min; every reading in storm mode |
+| Bin | every 15 min | every 15 min | on a change of ≥ 2 points or every 30 min |
+| Air | every 10 min | every 10 min | every reading |
+| Rain | every 5 min | every 5 min | on a change of ≥ 0.2 mm/h or every 30 min |
+
+Storm mode is switched **by the gateway** from its own rain gauge: on at ≥ 10 mm/h, off after 30 minutes below 5 mm/h.
 
 ### 3.4 Offline and battery rules
-- A sensor is **offline** if no message arrives for **30 minutes**.
+- A sensor is **offline** if no reading or status arrives for **45 minutes** (the gateway's heartbeat is 30 minutes, so 45 leaves room for one late message).
 - **Low battery** is below **20%**.
-- The gateway keeps up to **24 hours** of readings during an outage, then sends them in order with `"buffered": true`.
+- The gateway keeps up to **24 hours** of readings during an outage, then sends them in order with `"buffered": true` (live readings first, then the backlog).
+- If a drain reaches 80% **while the cloud is unreachable**, the gateway raises a **local alarm** itself and reports it in its status message when back online.
 
 ## 4. Stored data (TimescaleDB proposal)
 

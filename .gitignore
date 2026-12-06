@@ -37,3 +37,12 @@ dist/
 .vscode/
 .idea/
 .DS_Store
+
+# Python packaging and test output
+*.egg-info/
+.pytest_cache/
+build/
+
+# Generated data (re-create with `make data`)
+data/
+ml/artifacts/
