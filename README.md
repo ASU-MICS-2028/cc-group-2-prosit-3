@@ -154,7 +154,7 @@ This builds a copy that plays back a real recorded run of the whole system (the 
 | Dashboard, review screen, NADMO, collector, citizen, admin, live view | **Built**, connected to the API |
 | Open data portal and SDG 11 panel | **Built**, numbers from simulated data |
 | SMS alerts | Simulated; real SMS to test numbers only, if an Arkesel key is set |
-| AWS deployment | Designed (IoT Core, RDS, Cognito); not yet deployed |
+| AWS deployment | **Running** on one EC2 server with Docker ([docs/deploy-aws.md](docs/deploy-aws.md)). IoT Core, RDS and Cognito designed, not yet moved |
 
 ## Project status
 **Done**
@@ -167,7 +167,8 @@ This builds a copy that plays back a real recorded run of the whole system (the 
 - [ ] Demo script and backup screen recording
 - [ ] Report: where each PROSIT deliverable is met
 - [ ] Community engagement and sustainability plan (who pays, who maintains, how residents sign up)
-- [ ] Deploy to AWS
+- [x] Deploy to AWS: demo server on EC2 ([docs/deploy-aws.md](docs/deploy-aws.md))
+- [ ] Move to managed AWS services (RDS, IoT Core, S3 + CloudFront, Cognito)
 - [ ] Real SMS to test numbers
 
 ## Repository layout
@@ -177,7 +178,7 @@ backend/     ingest service, API, approval workflow, SMS, open data (Python, Fas
 ml/          models, AI agents, route planner, digital twin, trained model files (Python)
 frontend/    web app: dashboard, review, NADMO, phone apps, admin, live view, open data (Vue)
 shared/      registry.json: zones and sensors, used by every part
-infra/       broker configuration
+infra/       broker configuration, AWS deployment scripts (infra/aws)
 docs/        CLARIFY, design brief, data contract, ethics, alert templates, screenshots
 ```
 Each folder has its own README with the details.
@@ -191,6 +192,7 @@ Each folder has its own README with the details.
 | [docs/ethics.md](docs/ethics.md) | Privacy, fairness and the Data Protection Act |
 | [docs/alert-templates.md](docs/alert-templates.md) | Alert wording in English, Twi and Ga |
 | [docs/sms-providers.md](docs/sms-providers.md) | SMS options in Ghana |
+| [docs/deploy-aws.md](docs/deploy-aws.md) | The AWS demo server: what runs where, scripts, cost |
 
 ## Team: Storm Surfers
 | Member | Role |
