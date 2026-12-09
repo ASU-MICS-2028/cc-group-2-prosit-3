@@ -5,10 +5,11 @@ import { iconSvg } from '../../lib/icon'
 import { PERMISSIONS, activity } from '../../stores/admin'
 import SensorTable from './SensorTable.vue'
 import UserTable from './UserTable.vue'
+import OutboxView from './OutboxView.vue'
 
 /* System admin (brief §7.6): sensors, staff accounts, and who can do what. */
 defineProps<{ hour: number }>()
-const tab = ref<'sensors' | 'users' | 'access'>('sensors')
+const tab = ref<'sensors' | 'users' | 'access' | 'outbox'>('sensors')
 
 const ROLE_COLS = [
   { id: 'ama', label: 'AMA officer' },
@@ -25,12 +26,14 @@ const ROLE_COLS = [
       <button role="tab" :aria-selected="tab === 'sensors'" @click="tab = 'sensors'">Sensors</button>
       <button role="tab" :aria-selected="tab === 'users'" @click="tab = 'users'">Users</button>
       <button role="tab" :aria-selected="tab === 'access'" @click="tab = 'access'">Roles and access</button>
+      <button role="tab" :aria-selected="tab === 'outbox'" @click="tab = 'outbox'">Email outbox</button>
     </div>
 
     <div class="body">
       <div class="main">
         <SensorTable v-if="tab === 'sensors'" :hour="hour" />
         <UserTable v-else-if="tab === 'users'" />
+        <OutboxView v-else-if="tab === 'outbox'" />
 
         <section v-else class="panel card">
           <h2 class="title">Who can do what</h2>

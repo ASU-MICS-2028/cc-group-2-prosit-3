@@ -46,7 +46,7 @@ Traffic, water and energy are future work, because they need data from the Polic
 8. **Everyone can see the trends** on a public open data page with SDG 11 indicators.
 
 ## Screens
-The role switcher at the top shows every role (demo only; real users sign in and see only their own role).
+Staff sign in and see only their own role's screens. The sign-in page has one-click demo accounts for each role (password `demo1234`); the citizen app, open data and live simulation need no sign-in. See [Accounts and sign-in](#accounts-and-sign-in).
 
 | | |
 |---|---|
@@ -106,7 +106,7 @@ Measured on held-out simulated data (the last 270 days, never used in training).
 ```bash
 make up          # broker, database, ingest, API, ML worker, simulator (storm day from 12:00 at 60x), web app
 ```
-Then open http://localhost:5173. Use the role switcher at the top to change role. The demo accounts use the password `demo1234`.
+Then open http://localhost:5173 and pick a demo account on the sign-in page (password `demo1234`). To switch role, open the menu under your name and choose **Switch demo account**.
 
 | Address | What it shows |
 |---|---|
@@ -141,6 +141,23 @@ If the API is not reachable, the screens use built-in storm-day data, so the pro
 cd frontend && VITE_SNAPSHOT=1 npx vite build --base ./ --outDir dist-snapshot
 ```
 This builds a copy that plays back a real recorded run of the whole system (the API's answers and every sensor message). It runs from any static web server, so it is the backup for the presentation. Clicks work in the browser only and are not saved.
+
+## Accounts and sign-in
+Follows NIST SP 800-63B for passwords and the OWASP Forgot Password Cheat Sheet for resets.
+
+| Feature | How it works |
+|---|---|
+| Sign in | Email and password, with **Show password** and **Keep me signed in**. One message for a wrong email or password. Five wrong passwords lock the account for 15 minutes |
+| Roles | Each person only sees their own role's screens; the API enforces the same rules |
+| My profile | Name, job title, work phone and alert language. Email, role and zone are set by an admin |
+| Change password | Asks for the current password; at least 8 characters, common passwords refused, strength meter. Signs out every other device |
+| Forgot password | Same answer whether or not the email exists. One-time link, valid 30 minutes, stored only as a hash; at most 3 requests per 15 minutes |
+| Invite staff | Admin invites by email; the person sets their own password through a link (valid 3 days). There is no public sign-up |
+| Admin reset | Admin sends a reset link (and unlocks a locked account). Admins never see or set passwords |
+| Email | **Simulated**: emails are recorded in *Admin › Email outbox* instead of being sent (Amazon SES on AWS) |
+| Demo accounts | `ama1@`, `ama2@`, `nadmo1@`, `makola1@`, `admin@demo.sca`, password `demo1234`. On the shared demo they cannot change their password or be locked, so nobody can lock the class out (`SCA_PROTECT_DEMO_ACCOUNTS=false` turns this off) |
+
+On AWS, Amazon Cognito would replace the local sign-in (and add MFA); the screens stay the same.
 
 ## Built vs simulated
 | Part | Status |

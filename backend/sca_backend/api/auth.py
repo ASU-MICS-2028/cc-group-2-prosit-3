@@ -57,9 +57,11 @@ def check_password(password: str, stored: str | None) -> bool:
 
 
 # ------------------------------------------------------------------ tokens
-def issue_token(user: User) -> str:
+def issue_token(user: User, version: int = 0) -> str:
     now = datetime.now(timezone.utc)
-    claims = {"sub": user.user_id, "name": user.name, "role": user.role, "zone": user.zone_id,
+    # "ver" is the account's token version: a password change raises it, which signs out every
+    # session that was signed in before the change.
+    claims = {"sub": user.user_id, "name": user.name, "role": user.role, "zone": user.zone_id, "ver": version,
               "iat": now, "exp": now + timedelta(hours=TOKEN_HOURS)}
     return jwt.encode(claims, get_settings().jwt_secret, algorithm="HS256")
 
@@ -72,9 +74,11 @@ def current_user(request: Request, authorization: str | None = Header(default=No
     except jwt.PyJWTError as e:
         raise ApiError(401, "unauthorized", "Your session has expired. Log in again.") from e
     # Suspension takes effect immediately, even for tokens issued before it.
-    status = request.app.state.user_status(claims["sub"])
+    status, version = request.app.state.user_state(claims["sub"])
     if status != "active":
         raise ApiError(401, "unauthorized", "This account is not active.")
+    if claims.get("ver", 0) != version:
+        raise ApiError(401, "unauthorized", "Your password was changed. Sign in again.")
     return User(claims["sub"], claims["name"], claims["role"], claims.get("zone"))
 
 

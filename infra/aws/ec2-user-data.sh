@@ -29,6 +29,7 @@ services:
     environment:
       DATABASE_URL: "$DB"
       JWT_SECRET: "$JWT"
+      SCA_PUBLIC_URL: "http://$HOST:5173"
       CORS_ORIGINS: "http://$EIP:5173,http://$HOST:5173"
   ml-worker:
     environment: {DATABASE_URL: "$DB"}

@@ -17,6 +17,7 @@
 import { reactive } from 'vue'
 import type { Severity, SuggestionKind } from '../types'
 import type { Audience } from './messages'
+import { expire, session } from '../stores/session'
 
 /** True in the recorded-demo build (README: VITE_SNAPSHOT=1 npx vite build ...). */
 export const SNAPSHOT = import.meta.env.VITE_SNAPSHOT === '1'
@@ -183,9 +184,14 @@ export function deviceId(): string {
   return device
 }
 
-/* ---------- Demo logins ----------
- * DEMO ONLY: the role switcher signs in with the seeded demo accounts (backend/sca_backend/db.py,
- * password demo1234). On AWS, staff would sign in through Cognito and send its token instead.
+/* ---------- Which token a request carries ----------
+ * Signed in: the person's own token (stores/session.ts), so the API applies their role and zone.
+ * DEMO ONLY, two exceptions use the shared demo accounts (backend/sca_backend/db.py, demo1234):
+ *   - 'ama2': the second officer's approval on the review screen (two-person rule demo)
+ *   - public screens (citizen phone app, live simulation) when nobody is signed in read the same
+ *     data feed through the demo AMA account; a real citizen app would use the public
+ *     /zones/{id}/status endpoint instead.
+ * A request for a role the signed-in person does not have is refused here (the API would refuse it too).
  */
 export type ApiRole = 'ama' | 'ama2' | 'nadmo' | 'collector' | 'admin'
 
@@ -270,12 +276,22 @@ export async function api<T = unknown>(path: string, opts: ApiOptions = {}): Pro
   }
   const headers: Record<string, string> = {}
   if (opts.device) headers['X-Device-Id'] = opts.device
-  if (opts.role) headers.Authorization = `Bearer ${await token(opts.role)}`
+  const own = !!opts.role && opts.role !== 'ama2' && !!session.token
+  if (own && session.user?.role !== opts.role) {
+    throw new ApiError(403, 'forbidden', `Signed in as ${session.user?.role}, not ${opts.role}.`)
+  }
+  if (own) headers.Authorization = `Bearer ${session.token}`
+  else if (opts.role) headers.Authorization = `Bearer ${await token(opts.role)}`
   try {
     return await request<T>(method, path, opts.body, headers)
   } catch (e) {
-    // A token from before an API restart (new secret) is rejected: sign in again once.
     if (opts.role && e instanceof ApiError && e.status === 401) {
+      // The person's own token stopped working (password changed elsewhere, suspended): sign out.
+      if (own) {
+        expire(e.message)
+        throw e
+      }
+      // A demo token from before an API restart (new secret) is rejected: sign in again once.
       delete tokens[opts.role]
       headers.Authorization = `Bearer ${await token(opts.role)}`
       return request<T>(method, path, opts.body, headers)
@@ -290,10 +306,13 @@ let timer: number | undefined
 let syncing: Promise<boolean> | null = null
 
 async function sync(): Promise<boolean> {
+  // Signed in: the person's own view (a NADMO officer gets flood data only, a collector their zone's bins).
+  // Nobody signed in (public screens): the demo AMA feed, see above.
+  const role = (session.user?.role ?? 'ama') as ApiRole
   try {
     const [day, suggestions] = await Promise.all([
-      api<DashboardDay>('/dashboard/day', { role: 'ama' }),
-      api<ApiSuggestion[]>('/suggestions?status=all', { role: 'ama' }),
+      api<DashboardDay>('/dashboard/day', { role }),
+      role === 'ama' ? api<ApiSuggestion[]>('/suggestions?status=all', { role }) : Promise.resolve([] as ApiSuggestion[]),
     ])
     backend.now = new Date(day.now)
     backend.simulated = day.simulated

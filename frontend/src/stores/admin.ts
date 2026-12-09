@@ -17,6 +17,9 @@ export type ZoneScope = ZoneId | 'all'
 export interface StaffUser {
   id: string
   name: string
+  email?: string
+  /** Too many wrong passwords: locked for 15 minutes (an admin reset unlocks it). */
+  locked?: boolean
   role: StaffRole
   zone: ZoneScope
   status: AccountStatus
@@ -69,20 +72,57 @@ export function setStatus(u: StaffUser, status: AccountStatus) {
   record(`${status === 'suspended' ? 'Suspended' : 'Reactivated'} ${u.name}`)
 }
 
-export function inviteUser(name: string, role: StaffRole, zone: ZoneScope) {
+/** Invite someone. Live mode: the server emails them a link to choose a password (simulated email). */
+export async function inviteUser(name: string, email: string, role: StaffRole, zone: ZoneScope): Promise<string | null> {
   // Field workers must be tied to one zone; others may cover all zones.
-  const id = `U-${String(nextId++).padStart(2, '0')}`
-  users.push({ id, name, role, zone, status: 'invited', mfa: false, lastActive: 'Never' })
   if (online()) {
-    const email = `${name.toLowerCase().replace(/[^a-z0-9]+/g, '.')}@demo.sca`
-    void api<{ id: string }>('/users', { role: 'admin', method: 'POST', body: { name, email, role, zone } })
-      .then((res) => {
-        const u = users.find((x) => x.id === id)
-        if (u) u.id = res.id
-      })
-      .catch(() => {})
+    try {
+      const res = await api<{ id: string }>('/users', { role: 'admin', method: 'POST', body: { name, email, role, zone } })
+      users.push({ id: res.id, name, email, role, zone, status: 'invited', mfa: false, lastActive: 'Never' })
+      record(`Invited ${name} <${email}> as ${ROLE_LABEL[role]} (${ZONE_LABEL[zone]})`)
+      void loadOutbox()
+      return null
+    } catch (e) {
+      return e instanceof Error ? e.message : 'Could not send the invitation.'
+    }
   }
+  const id = `U-${String(nextId++).padStart(2, '0')}`
+  users.push({ id, name, email, role, zone, status: 'invited', mfa: false, lastActive: 'Never' })
   record(`Invited ${name} as ${ROLE_LABEL[role]} (${ZONE_LABEL[zone]})`)
+  return null
+}
+
+/** Email the person a one-time link to choose a new password (also unlocks a locked account). */
+export async function sendReset(u: StaffUser): Promise<string> {
+  if (!online()) return 'Connect to the backend to send reset links.'
+  try {
+    const r = await api<{ to: string }>(`/users/${u.id}/reset-password`, { role: 'admin', method: 'POST' })
+    u.locked = false
+    record(`Sent a password reset link to ${u.name}`)
+    void loadOutbox()
+    return `Reset link sent to ${r.to}.`
+  } catch (e) {
+    return e instanceof Error ? e.message : 'Could not send the reset link.'
+  }
+}
+
+/* ---------- Email outbox (SIMULATED: no real email is sent; on AWS this would be Amazon SES) ---------- */
+export interface OutboxMail {
+  id: number
+  to: string
+  subject: string
+  body: string
+  link: string | null
+  sentAt: string
+}
+export const outbox = reactive<OutboxMail[]>([])
+export async function loadOutbox() {
+  if (!online()) return
+  try {
+    outbox.splice(0, outbox.length, ...(await api<OutboxMail[]>('/outbox', { role: 'admin' })))
+  } catch {
+    /* keep the list */
+  }
 }
 
 /* ---------- Sensors ---------- */
@@ -131,9 +171,9 @@ onRefresh(async () => {
   }
   if (usersLoaded && Math.random() > 0.2) return // the user list changes rarely: refresh about every 20 s
   try {
-    const list = await api<{ id: string; name: string; role: StaffRole; zone: ZoneScope; status: AccountStatus; mfa: boolean; lastActiveAt: string | null }[]>(
+    const list = await api<{ id: string; name: string; email: string; role: StaffRole; zone: ZoneScope; status: AccountStatus; mfa: boolean; lastActiveAt: string | null; locked: boolean }[]>(
       '/users', { role: 'admin' })
-    users.splice(0, users.length, ...list.map((u) => ({ id: u.id, name: u.name, role: u.role, zone: u.zone, status: u.status, mfa: u.mfa, lastActive: ago(u.lastActiveAt, now) })))
+    users.splice(0, users.length, ...list.map((u) => ({ id: u.id, name: u.name, email: u.email, locked: u.locked, role: u.role, zone: u.zone, status: u.status, mfa: u.mfa, lastActive: ago(u.lastActiveAt, now) })))
     usersLoaded = true
   } catch {
     /* keep the list */

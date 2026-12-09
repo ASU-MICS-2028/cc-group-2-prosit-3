@@ -69,7 +69,9 @@ def suggest(db, kind="flood", zone="makola", severity="danger", scope_plan=None,
 # ------------------------------------------------------------------ logins and access
 def test_login_and_me(api):
     h = login(api, "ama1@demo.sca")
-    assert api.get("/api/v1/me", headers=h).json() == {"id": "U-01", "name": "AMA Officer 1", "role": "ama", "zoneId": None}
+    me = api.get("/api/v1/me", headers=h).json()
+    assert {k: me[k] for k in ("id", "name", "role", "zoneId")} == {"id": "U-01", "name": "AMA Officer 1", "role": "ama", "zoneId": None}
+    assert me["email"] == "ama1@demo.sca" and me["passwordLocked"] is True
     bad = api.post("/api/v1/auth/login", json={"email": "ama1@demo.sca", "password": "nope"})
     assert bad.status_code == 401 and bad.json()["error"]["code"] == "unauthorized"
     assert api.get("/api/v1/sensors").status_code == 401

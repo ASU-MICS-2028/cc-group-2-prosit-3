@@ -2,23 +2,28 @@
 import { computed } from 'vue'
 import { Bell, RefreshCw, History } from 'lucide'
 import { iconSvg } from '../lib/icon'
-import type { Role } from '../types'
-import RoleSwitcher from './RoleSwitcher.vue'
+import { HOME, session, type StaffRole } from '../stores/session'
+import UserMenu from './UserMenu.vue'
 
 const props = defineProps<{
   live: boolean
   hour: number
   minutesSinceSync: number
   pendingCount: number
-  role: Role
+  /** Which page is showing: the person's own home, or their account page. */
+  page: 'home' | 'review' | 'profile'
 }>()
 
-const USER: Record<'ama' | 'nadmo' | 'admin', { initials: string; name: string; scope: string; sub: string; bell: string }> = {
-  ama: { initials: 'AO', name: 'AMA Officer', scope: 'All zones', sub: 'AMA operations', bell: 'alerts waiting for approval' },
-  nadmo: { initials: 'NO', name: 'NADMO Officer', scope: 'Flood alerts only', sub: 'NADMO flood view', bell: 'flood alerts not yet acknowledged' },
-  admin: { initials: 'SA', name: 'System Admin', scope: 'Users and sensors', sub: 'Administration', bell: 'sensors that need attention' },
+const role = computed<StaffRole>(() => session.user?.role ?? 'ama')
+
+const SUB: Record<StaffRole, { sub: string; home: string; bell: string }> = {
+  ama: { sub: 'AMA operations', home: 'Dashboard', bell: 'alerts waiting for approval' },
+  nadmo: { sub: 'NADMO flood view', home: 'Flood view', bell: 'flood alerts not yet acknowledged' },
+  admin: { sub: 'Administration', home: 'Administration', bell: 'sensors that need attention' },
+  collector: { sub: 'Waste collection', home: 'My route', bell: 'bins to collect' },
 }
-const user = computed(() => USER[props.role === 'nadmo' || props.role === 'admin' ? props.role : 'ama'])
+const info = computed(() => SUB[role.value])
+const sub = computed(() => (props.page === 'profile' ? 'My account' : info.value.sub))
 
 const freshness = computed(() => {
   if (!props.live) return { text: `Replaying ${String(props.hour).padStart(2, '0')}:00`, state: 'replay' }
@@ -32,7 +37,7 @@ const freshness = computed(() => {
 
 <template>
   <header class="header panel">
-    <div class="brand">
+    <a class="brand" :href="HOME[role]">
       <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
         <circle cx="16" cy="16" r="15" fill="#111" />
         <path d="M7 18c2 1.5 3.5 1.5 5.5 0s3.5-1.5 5.5 0 3.5 1.5 5.5 0" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round" />
@@ -40,28 +45,29 @@ const freshness = computed(() => {
       </svg>
       <div>
         <h1>SmartCity Accra</h1>
-        <p class="label">{{ user.sub }}</p>
+        <p class="label">{{ sub }}</p>
       </div>
-    </div>
+    </a>
+
+    <nav class="nav" aria-label="Main">
+      <a :href="HOME[role]" :aria-current="page !== 'profile' ? 'page' : undefined">{{ info.home }}</a>
+      <a href="#/live">Live simulation</a>
+      <a href="#/open">Open data</a>
+    </nav>
 
     <div class="right">
-      <RoleSwitcher :role="role" />
-      <span class="tag sim" title="All sensor data is simulated. See README.">Simulated data</span>
-      <span class="tag fresh" :data-state="freshness.state">
-        <span v-html="iconSvg(live ? RefreshCw : History, 14)" />
-        {{ freshness.text }}
-      </span>
-      <button class="bell" :aria-label="`${pendingCount} ${user.bell}`">
-        <span v-html="iconSvg(Bell, 18)" />
-        <span v-if="pendingCount" class="badge">{{ pendingCount }}</span>
-      </button>
-      <div class="user">
-        <span class="avatar" aria-hidden="true">{{ user.initials }}</span>
-        <div>
-          <div>{{ user.name }}</div>
-          <div class="label">{{ user.scope }}</div>
-        </div>
-      </div>
+      <template v-if="page !== 'profile'">
+        <span class="tag sim" title="All sensor data is simulated. See README.">Simulated data</span>
+        <span class="tag fresh" :data-state="freshness.state">
+          <span v-html="iconSvg(live ? RefreshCw : History, 14)" />
+          {{ freshness.text }}
+        </span>
+        <button class="bell" :aria-label="`${pendingCount} ${info.bell}`">
+          <span v-html="iconSvg(Bell, 18)" />
+          <span v-if="pendingCount" class="badge">{{ pendingCount }}</span>
+        </button>
+      </template>
+      <UserMenu />
     </div>
   </header>
 </template>
@@ -79,6 +85,32 @@ const freshness = computed(() => {
   display: flex;
   align-items: center;
   gap: var(--s3);
+  color: inherit;
+  text-decoration: none;
+}
+.nav {
+  display: flex;
+  gap: var(--s1);
+  background: var(--canvas);
+  border-radius: var(--r-pill);
+  padding: 4px;
+  margin-right: auto;
+  margin-left: var(--s4);
+}
+.nav a {
+  padding: 7px 14px;
+  border-radius: var(--r-pill);
+  color: var(--ink);
+  text-decoration: none;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.nav a:hover {
+  background: rgb(0 0 0 / 0.05);
+}
+.nav a[aria-current='page'] {
+  background: var(--ink);
+  color: var(--surface);
 }
 .mark {
   width: 34px;

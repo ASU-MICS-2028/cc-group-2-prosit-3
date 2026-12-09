@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { Role } from '../../types'
-import RoleSwitcher from '../RoleSwitcher.vue'
+import { session } from '../../stores/session'
+import UserMenu from '../UserMenu.vue'
 
 /* Shows a phone app inside a phone outline on a laptop; full screen on a real phone. */
 defineProps<{ role: Role; caption: string }>()
@@ -9,8 +10,18 @@ defineProps<{ role: Role; caption: string }>()
 <template>
   <div class="stage">
     <div class="demo-bar">
-      <RoleSwitcher :role="role" />
+      <b class="name">SmartCity Accra</b>
+      <template v-if="role === 'citizen'">
+        <span class="label">Citizen app · no sign-in needed</span>
+        <a class="link" href="#/open">Open data</a>
+        <a class="link" :href="session.user ? '#/' : '#/login'">{{ session.user ? 'Back to my dashboard' : 'Staff sign in' }}</a>
+      </template>
+      <template v-else>
+        <a class="link" href="#/open">Open data</a>
+        <a class="link" href="#/live">Live simulation</a>
+      </template>
       <span class="tag">Simulated data</span>
+      <UserMenu v-if="role !== 'citizen'" compact />
     </div>
     <p class="label caption">{{ caption }}</p>
     <div class="phone">
@@ -39,6 +50,20 @@ defineProps<{ role: Role; caption: string }>()
   background: var(--surface);
   border-radius: var(--r-pill);
   padding: 6px 6px 6px 16px;
+}
+.name {
+  font-weight: 500;
+}
+.link {
+  padding: 6px 12px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--line);
+  color: inherit;
+  text-decoration: none;
+  font-size: 13px;
+}
+.link:hover {
+  border-color: var(--ink);
 }
 .tag {
   font-size: 12px;

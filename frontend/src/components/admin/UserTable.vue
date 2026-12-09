@@ -5,6 +5,7 @@ import {
   ROLE_LABEL,
   ZONE_LABEL,
   inviteUser,
+  sendReset,
   setStatus,
   users,
   type AccountStatus,
@@ -25,18 +26,33 @@ const needsMfa = (r: StaffRole) => r !== 'collector'
 const RANK: Record<AccountStatus, number> = { invited: 0, suspended: 1, active: 2 }
 const rows = computed(() => [...users].sort((a, b) => RANK[a.status] - RANK[b.status] || a.id.localeCompare(b.id)))
 
+/* Messages after an action (reset sent, invite failed…) */
+const note = ref<{ text: string; ok: boolean } | null>(null)
+async function reset(u: (typeof users)[number]) {
+  const text = await sendReset(u)
+  note.value = { text, ok: text.startsWith('Reset link sent') }
+}
+
 /* Invite form */
 const name = ref('')
+const email = ref('')
+const inviting = ref(false)
 const role = ref<StaffRole>('collector')
 const zone = ref<ZoneScope>('makola')
 // Field workers are tied to one zone. Officers and admins cover all zones.
 watch(role, (r) => (zone.value = r === 'collector' ? 'makola' : 'all'))
 const zoneChoices = computed<ZoneScope[]>(() => (role.value === 'collector' ? ['makola', 'east-legon'] : ['all']))
-const canInvite = computed(() => name.value.trim().length >= 3)
-function invite() {
-  if (!canInvite.value) return
-  inviteUser(name.value.trim(), role.value, zone.value)
-  name.value = ''
+const canInvite = computed(() => name.value.trim().length >= 3 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.value.trim()))
+async function invite() {
+  if (!canInvite.value || inviting.value) return
+  inviting.value = true
+  const err = await inviteUser(name.value.trim(), email.value.trim(), role.value, zone.value)
+  inviting.value = false
+  note.value = err ? { text: err, ok: false } : { text: `Invitation sent to ${email.value.trim()}. See Email outbox.`, ok: true }
+  if (!err) {
+    name.value = ''
+    email.value = ''
+  }
 }
 </script>
 
@@ -44,6 +60,7 @@ function invite() {
   <div class="grid">
     <section class="panel card">
       <h2 class="title">Staff accounts</h2>
+      <p v-if="note" class="alert" :class="note.ok ? 'ok' : 'error'" role="status">{{ note.text }}</p>
       <div class="scroll">
         <table>
           <thead>
@@ -61,7 +78,8 @@ function invite() {
             <tr v-for="u in rows" :key="u.id">
               <td>
                 {{ u.name }}
-                <div class="mono label">{{ u.id }}</div>
+                <span v-if="u.locked" class="lock">Locked</span>
+                <div class="mono label">{{ u.id }}<template v-if="u.email"> · {{ u.email }}</template></div>
               </td>
               <td>{{ ROLE_LABEL[u.role] }}</td>
               <td>{{ ZONE_LABEL[u.zone] }}</td>
@@ -77,7 +95,9 @@ function invite() {
                   Suspend
                 </button>
                 <button v-else-if="u.status === 'suspended'" class="small" @click="setStatus(u, 'active')">Reactivate</button>
-                <span v-else-if="u.status === 'invited'" class="label">Waiting for sign-up</span>
+                <button v-if="u.status !== 'suspended'" class="small" :title="u.status === 'invited' ? 'Send the invitation link again' : 'Email a one-time link to choose a new password'" @click="reset(u)">
+                  {{ u.status === 'invited' ? 'Resend invite' : u.locked ? 'Unlock + reset' : 'Reset password' }}
+                </button>
               </td>
             </tr>
           </tbody>
@@ -96,6 +116,10 @@ function invite() {
         <input v-model="name" placeholder="e.g. Team Makola 3" />
       </label>
       <label>
+        <span class="label">Work email</span>
+        <input v-model="email" type="email" autocomplete="off" placeholder="name@ama.gov.gh" />
+      </label>
+      <label>
         <span class="label">Role</span>
         <select v-model="role">
           <option v-for="(label, id) in ROLE_LABEL" :key="id" :value="id">{{ label }}</option>
@@ -110,13 +134,26 @@ function invite() {
       <p class="label">
         {{ role === 'collector' ? 'Field workers are tied to one zone.' : 'Officers and admins must turn on MFA at first sign-in.' }}
       </p>
-      <button class="primary" type="submit" :disabled="!canInvite">Send invite</button>
-      <p class="label">In the real system this creates a Cognito account and sends a sign-up link.</p>
+      <button class="primary" type="submit" :disabled="!canInvite || inviting">{{ inviting ? 'Sending…' : 'Send invite' }}</button>
+      <p class="label">They get an email with a link (valid 3 days) to choose a password. Prototype: see Email outbox.</p>
     </form>
   </div>
 </template>
 
 <style scoped>
+.lock {
+  margin-left: 6px;
+  font-size: 11px;
+  padding: 1px 7px;
+  border-radius: var(--r-pill);
+  background: var(--danger-tint);
+  color: var(--danger);
+}
+.act {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
 .grid {
   display: grid;
   grid-template-columns: 1fr 320px;
