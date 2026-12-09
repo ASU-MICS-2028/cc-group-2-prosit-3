@@ -43,19 +43,19 @@ Traffic, energy and water stay future work (see the README): they need Police, E
 | 7 | ✅ **Field API**: collector route (bins ordered by predicted full time), bin emptied, citizen reports | 5, 8 | No |
 | 8 | 🟡 **ML serving** (with Clifford): scheduled job every 15 min runs the flood, bin and air models, stores results with `modelVersion`, creates suggestions above threshold. Sensor anomaly flags. Report categorisation. Model registry and monitoring | 2, ML models | Thresholds; orchestration tool (Step Functions + EventBridge vs MLflow/Airflow) with Clifford |
 | 9 | ✅ **Public and community API**: open data portal (hourly zone averages, no device IDs, CC-BY), citizen feedback on alerts, SDG 11 metrics | 4, 6 | Licence and what counts as non-sensitive (Isaac) |
-| 10 | **SMS**: send approved alerts to test numbers only | 6 | SMS provider |
-| 11 | 🟡 **Infrastructure as code** (AWS SAM or CDK), CI running tests, CloudWatch alarms, uptime metric, load test at the simulator's maximum rate | 3, 4 | Tool choice |
+| 10 | ✅ **SMS**: send approved alerts to test numbers only | 6 | SMS provider (D10: SNS for the pilot) |
+| 11 | ✅ **Infrastructure as code** (AWS SAM), CI running tests, CloudWatch alarms, uptime metric, load test at the simulator's maximum rate | 3, 4 | Tool choice (D9: SAM) |
 
-## Status (5 Dec 2026)
+## Status (9 Dec 2026)
 ✅ built and tested locally · 🟡 code done, AWS part waiting on a decision · blank = not started
 
 | Stage | What is left |
 |---|---|
-| 3 Ingest | Lambda code handles both an IoT rule → Lambda and IoT rule → Kinesis → Lambda, so the stage 0 choice is only configuration. Left: the IoT rule, device certificates and policy (stage 11) |
-| 5 Auth | Cognito ID-token checks and suspend/invite sync are written and tested with a local key. Left: create the user pool, groups and app client |
+| 3 Ingest | Both pipelines are in `template.yaml` (`IngestPipeline=direct` or `kinesis`), with the IoT rule, a dead-letter queue and a least-privilege gateway policy. `scripts/provision_gateways.py` makes one certificate per gateway. Left: deploy it (DEPLOY.md) |
+| 5 Auth | User pool, the four groups and the app client are in `template.yaml`. Left: deploy, then create the first admin (DEPLOY.md step 4) |
 | 8 ML serving | Placeholder rules (same as the dashboard mock) create suggestions; model outputs are stored and used when fresh; sensor fault checks (stuck, spike, disagrees, battery forecast); keyword triage of citizen reports. Left: Clifford's models, an orchestration choice |
-| 10 SMS | Waiting on the provider choice. Alerts already record `delivery` counts for SMS to fill in |
-| 11 Infra | CI runs lint, tests, the simulator and a TimescaleDB end-to-end test; `scripts/build_lambda.sh` builds the Lambda zip; ingest load test done. Left: SAM or CDK template, alarms |
+| 10 SMS | Built (`sca_core/sms.py`): approved alerts go to the team's test phones through Amazon SNS (or only to the log), with retries from the tick and counts in `delivery`. Left: verify the test phones in the SNS sandbox; a Ghanaian aggregator with a registered sender ID for a real launch (D10) |
+| 11 Infra | `template.yaml` (SAM) with 10 CloudWatch alarms, including sensor uptime against 99.5% (the tick publishes it). CI also lints the template and builds the zip. Left: the first deploy, which needs the database URL and AWS access (DEPLOY.md) |
 
 Changes the code proposes to the contract are listed in [contract-proposals.md](contract-proposals.md) for team review.
 Stage 0 is drafted in [decisions.md](decisions.md), with a recommendation for each choice, for Alice to confirm.

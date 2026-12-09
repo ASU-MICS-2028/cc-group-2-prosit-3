@@ -1,0 +1,620 @@
+# SmartCity Accra backend on AWS (AWS SAM). Deploy steps: backend/DEPLOY.md.
+#
+#   scripts/build_lambda.sh            # -> dist/lambda.zip, used by every function below
+#   sam deploy --guided                # first time; asks for the parameters
+#
+# Pipeline (decisions.md D4): IngestPipeline=direct is IoT rule -> Lambda;
+# IngestPipeline=kinesis is IoT rule -> Kinesis -> Lambda. Same code either way.
+# Database (D5): any PostgreSQL 15+ reachable from Lambda; schema in db/schema.sql.
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: SmartCity Accra - ingest, API, scheduled jobs, logins, device policy and alarms (simulated data)
+
+Parameters:
+  Stage:
+    Type: String
+    Default: dev
+    AllowedPattern: "^[a-z0-9]{2,10}$"
+    Description: Short name used in resource names (dev, demo, prod)
+  DatabaseUrl:
+    Type: String
+    NoEcho: true
+    Description: postgresql://user:password@host:5432/sca (RDS or another PostgreSQL 15+)
+  DevicePepper:
+    Type: String
+    NoEcho: true
+    MinLength: 32
+    Description: 32+ random characters, mixed into citizen device IDs before hashing. Never change it after launch
+  CorsOrigins:
+    Type: CommaDelimitedList
+    Default: http://localhost:5173
+    Description: Dashboard and app origins allowed to call the API
+  IngestPipeline:
+    Type: String
+    Default: direct
+    AllowedValues: [direct, kinesis]
+    Description: direct = IoT rule -> Lambda (pilot); kinesis = IoT rule -> Kinesis -> Lambda (scale-up path)
+  SubnetIds:
+    Type: CommaDelimitedList
+    Default: ""
+    Description: Private subnets to run the Lambdas in, if the database is only reachable inside a VPC. Empty = no VPC
+  SecurityGroupIds:
+    Type: CommaDelimitedList
+    Default: ""
+    Description: Security groups for the Lambdas (with SubnetIds). The database must accept them on 5432
+  SmsProvider:
+    Type: String
+    Default: log
+    AllowedValues: [log, sns]
+    Description: log = write SMS to the logs only; sns = send through Amazon SNS
+  SmsTestNumbers:
+    Type: String
+    Default: ""
+    NoEcho: true
+    Description: 'Team test phones only, E.164, optional language: "+233200000001,+233200000002:tw"'
+  SmsSenderId:
+    Type: String
+    Default: ""
+    Description: Alphanumeric sender ID, where the destination country supports and has registered it. Empty = provider default
+  AlarmEmail:
+    Type: String
+    Default: ""
+    Description: Email for alarm notifications (confirm the subscription email AWS sends). Empty = no email
+
+Conditions:
+  UseKinesis: !Equals [!Ref IngestPipeline, kinesis]
+  UseDirect: !Equals [!Ref IngestPipeline, direct]
+  InVpc: !Not [!Equals [!Join ["", !Ref SubnetIds], ""]]
+  UseSns: !Equals [!Ref SmsProvider, sns]
+  HasAlarmEmail: !Not [!Equals [!Ref AlarmEmail, ""]]
+
+Globals:
+  Function:
+    Runtime: python3.12
+    Architectures: [arm64]
+    CodeUri: dist/lambda.zip
+    MemorySize: 512
+    Timeout: 30
+    Tracing: Active
+    Environment:
+      Variables:
+        DATABASE_URL: !Ref DatabaseUrl
+        SCA_STAGE: !Ref Stage
+
+Resources:
+  # ------------------------------------------------------------------ logins
+  # Staff only. Citizens never log in: they send a random device ID (D7).
+  UserPool:
+    Type: AWS::Cognito::UserPool
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      UserPoolName: !Sub sca-${Stage}-staff
+      UsernameAttributes: [email]
+      AutoVerifiedAttributes: [email]
+      AdminCreateUserConfig:
+        AllowAdminCreateUserOnly: true # accounts come from the admin screen (POST /api/v1/users)
+      MfaConfiguration: OPTIONAL
+      EnabledMfas: [SOFTWARE_TOKEN_MFA]
+      AccountRecoverySetting:
+        RecoveryMechanisms: [{ Name: verified_email, Priority: 1 }]
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 12
+          RequireLowercase: true
+          RequireUppercase: true
+          RequireNumbers: true
+          RequireSymbols: false
+          TemporaryPasswordValidityDays: 7
+      Schema:
+        - Name: name
+          AttributeDataType: String
+          Mutable: true
+          Required: true
+        - Name: zone # shown in the app; the API takes zone and role from its users table
+          AttributeDataType: String
+          Mutable: true
+          StringAttributeConstraints: { MinLength: "1", MaxLength: "40" }
+      UserPoolTags:
+        project: smartcity-accra
+
+  UserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      UserPoolId: !Ref UserPool
+      ClientName: !Sub sca-${Stage}-dashboard
+      GenerateSecret: false # browser and phone apps cannot keep a secret
+      ExplicitAuthFlows: [ALLOW_USER_SRP_AUTH, ALLOW_REFRESH_TOKEN_AUTH]
+      PreventUserExistenceErrors: ENABLED
+      IdTokenValidity: 1
+      AccessTokenValidity: 1
+      RefreshTokenValidity: 12
+      TokenValidityUnits: { IdToken: hours, AccessToken: hours, RefreshToken: hours }
+      ReadAttributes: [email, email_verified, name, custom:zone]
+      WriteAttributes: [name] # users cannot change their own email or zone
+
+  AmaGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties: { UserPoolId: !Ref UserPool, GroupName: ama, Description: AMA officers }
+  NadmoGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties: { UserPoolId: !Ref UserPool, GroupName: nadmo, Description: NADMO officers }
+  CollectorGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties: { UserPoolId: !Ref UserPool, GroupName: collector, Description: Waste collectors }
+  AdminGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties: { UserPoolId: !Ref UserPool, GroupName: admin, Description: System admins }
+
+  # --------------------------------------------------------------------- API
+  HttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      CorsConfiguration:
+        AllowOrigins: !Ref CorsOrigins
+        AllowMethods: [GET, POST, PATCH]
+        AllowHeaders: [Authorization, Content-Type, X-Device-Id]
+        MaxAge: 600
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 200
+        ThrottlingRateLimit: 100
+
+  ApiLogs:
+    Type: AWS::Logs::LogGroup
+    Properties: { LogGroupName: !Sub "/aws/lambda/sca-${Stage}-api", RetentionInDays: 30 }
+
+  ApiFunction:
+    Type: AWS::Serverless::Function
+    DependsOn: ApiLogs
+    Properties:
+      FunctionName: !Sub sca-${Stage}-api
+      Description: REST API (contract §6), FastAPI via Mangum
+      Handler: sca_api.app.handler
+      MemorySize: 1024
+      VpcConfig: !If [InVpc, { SubnetIds: !Ref SubnetIds, SecurityGroupIds: !Ref SecurityGroupIds }, !Ref AWS::NoValue]
+      Environment:
+        Variables:
+          AUTH_MODE: cognito
+          COGNITO_REGION: !Ref AWS::Region
+          COGNITO_USER_POOL_ID: !Ref UserPool
+          COGNITO_CLIENT_ID: !Ref UserPoolClient
+          DEVICE_ID_PEPPER: !Ref DevicePepper
+          CORS_ORIGINS: !Join [",", !Ref CorsOrigins]
+          SMS_PROVIDER: !Ref SmsProvider
+          SMS_TEST_NUMBERS: !Ref SmsTestNumbers
+          SMS_SENDER_ID: !Ref SmsSenderId
+      Policies:
+        - Statement:
+            - Sid: InviteAndSuspendStaff
+              Effect: Allow
+              Action:
+                - cognito-idp:AdminCreateUser
+                - cognito-idp:AdminAddUserToGroup
+                - cognito-idp:AdminEnableUser
+                - cognito-idp:AdminDisableUser
+                - cognito-idp:AdminUserGlobalSignOut
+              Resource: !GetAtt UserPool.Arn
+        - !If
+          - UseSns
+          - Statement:
+              - Sid: SendAlertSms # SMS to a phone number has no resource ARN to scope to
+                Effect: Allow
+                Action: sns:Publish
+                Resource: "*"
+          - !Ref AWS::NoValue
+      Events:
+        Api:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /api/v1/{proxy+}
+            Method: ANY
+
+  # ------------------------------------------------------------------ ingest
+  DeadLetterQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: !Sub sca-${Stage}-ingest-dlq
+      MessageRetentionPeriod: 1209600 # 14 days, the maximum: time to look at what failed
+      SqsManagedSseEnabled: true
+
+  IngestLogs:
+    Type: AWS::Logs::LogGroup
+    Properties: { LogGroupName: !Sub "/aws/lambda/sca-${Stage}-ingest", RetentionInDays: 30 }
+
+  IngestFunction:
+    Type: AWS::Serverless::Function
+    DependsOn: IngestLogs
+    Properties:
+      FunctionName: !Sub sca-${Stage}-ingest
+      Description: Sensor readings in (IoT rule or Kinesis) -> readings table
+      Handler: !If [UseKinesis, sca_ingest.handler.kinesis_handler, sca_ingest.handler.iot_rule_handler]
+      # Caps database connections at peak. Throttled IoT calls wait in Lambda's queue and retry.
+      ReservedConcurrentExecutions: 20
+      VpcConfig: !If [InVpc, { SubnetIds: !Ref SubnetIds, SecurityGroupIds: !Ref SecurityGroupIds }, !Ref AWS::NoValue]
+      Environment:
+        Variables:
+          DLQ_URL: !Ref DeadLetterQueue
+      EventInvokeConfig: # direct pipeline: after 2 retries a failed call goes to the dead-letter queue
+        MaximumRetryAttempts: 2
+        MaximumEventAgeInSeconds: 21600
+        DestinationConfig:
+          OnFailure:
+            Type: SQS
+            Destination: !GetAtt DeadLetterQueue.Arn
+      Policies:
+        - SQSSendMessagePolicy: { QueueName: !GetAtt DeadLetterQueue.QueueName }
+        - !If
+          - UseKinesis
+          - Statement:
+              - Effect: Allow
+                Action:
+                  - kinesis:DescribeStream
+                  - kinesis:DescribeStreamSummary
+                  - kinesis:GetRecords
+                  - kinesis:GetShardIterator
+                  - kinesis:ListShards
+                Resource: !GetAtt ReadingsStream.Arn
+              - Effect: Allow
+                Action: kinesis:ListStreams
+                Resource: "*"
+          - !Ref AWS::NoValue
+
+  ReadingsStream:
+    Type: AWS::Kinesis::Stream
+    Condition: UseKinesis
+    Properties:
+      Name: !Sub sca-${Stage}-readings
+      StreamModeDetails: { StreamMode: ON_DEMAND }
+      RetentionPeriodHours: 24
+      StreamEncryption: { EncryptionType: KMS, KeyId: alias/aws/kinesis }
+
+  ReadingsStreamMapping:
+    Type: AWS::Lambda::EventSourceMapping
+    Condition: UseKinesis
+    Properties:
+      FunctionName: !Ref IngestFunction
+      EventSourceArn: !GetAtt ReadingsStream.Arn
+      StartingPosition: LATEST
+      BatchSize: 500 # one database write per batch
+      MaximumBatchingWindowInSeconds: 5
+      BisectBatchOnFunctionError: true
+      MaximumRetryAttempts: 5
+      DestinationConfig:
+        OnFailure: { Destination: !GetAtt DeadLetterQueue.Arn }
+
+  IotRuleRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: iot.amazonaws.com }
+            Action: sts:AssumeRole
+            Condition: { StringEquals: { "aws:SourceAccount": !Ref AWS::AccountId } }
+      Policies:
+        - PolicyName: rule-targets
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: sqs:SendMessage
+                Resource: !GetAtt DeadLetterQueue.Arn
+              - !If
+                - UseKinesis
+                - Effect: Allow
+                  Action: kinesis:PutRecord
+                  Resource: !GetAtt ReadingsStream.Arn
+                - !Ref AWS::NoValue
+
+  # Readings only: status topics (contract §3.1) have no agreed payload yet.
+  ReadingsRuleDirect:
+    Type: AWS::IoT::TopicRule
+    Condition: UseDirect
+    Properties:
+      RuleName: !Sub sca_${Stage}_readings
+      TopicRulePayload:
+        AwsIotSqlVersion: "2016-03-23"
+        Sql: "SELECT *, topic() AS topic FROM 'sca/v1/+/+/+/reading'"
+        RuleDisabled: false
+        Actions:
+          - Lambda: { FunctionArn: !GetAtt IngestFunction.Arn }
+        ErrorAction:
+          Sqs: { QueueUrl: !Ref DeadLetterQueue, RoleArn: !GetAtt IotRuleRole.Arn, UseBase64: false }
+
+  ReadingsRuleDirectPermission:
+    Type: AWS::Lambda::Permission
+    Condition: UseDirect
+    Properties:
+      FunctionName: !Ref IngestFunction
+      Action: lambda:InvokeFunction
+      Principal: iot.amazonaws.com
+      SourceAccount: !Ref AWS::AccountId
+      SourceArn: !GetAtt ReadingsRuleDirect.Arn
+
+  ReadingsRuleKinesis:
+    Type: AWS::IoT::TopicRule
+    Condition: UseKinesis
+    Properties:
+      RuleName: !Sub sca_${Stage}_readings_kinesis
+      TopicRulePayload:
+        AwsIotSqlVersion: "2016-03-23"
+        Sql: "SELECT *, topic() AS topic FROM 'sca/v1/+/+/+/reading'"
+        RuleDisabled: false
+        Actions:
+          - Kinesis:
+              StreamName: !Ref ReadingsStream
+              PartitionKey: "${topic(5)}" # sensor id: keeps each sensor's readings in order
+              RoleArn: !GetAtt IotRuleRole.Arn
+        ErrorAction:
+          Sqs: { QueueUrl: !Ref DeadLetterQueue, RoleArn: !GetAtt IotRuleRole.Arn, UseBase64: false }
+
+  # Least privilege for the edge gateways (one IoT thing + X.509 certificate each,
+  # made by scripts/provision_gateways.py). A gateway may connect only as its own
+  # thing name, and publish only readings for its own zone and its own status.
+  GatewayPolicy:
+    Type: AWS::IoT::Policy
+    Properties:
+      PolicyName: !Sub sca-${Stage}-gateway
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Action: iot:Connect
+            Resource: !Sub "arn:${AWS::Partition}:iot:${AWS::Region}:${AWS::AccountId}:client/${!iot:Connection.Thing.ThingName}"
+            Condition: { Bool: { "iot:Connection.Thing.IsAttached": "true" } }
+          - Effect: Allow
+            Action: iot:Publish
+            Resource:
+              - !Sub "arn:${AWS::Partition}:iot:${AWS::Region}:${AWS::AccountId}:topic/sca/v1/${!iot:Connection.Thing.Attributes[zone]}/*"
+              - !Sub "arn:${AWS::Partition}:iot:${AWS::Region}:${AWS::AccountId}:topic/sca/v1/gateway/${!iot:Connection.Thing.ThingName}/status"
+
+  # ---------------------------------------------------------- scheduled jobs
+  TickLogs:
+    Type: AWS::Logs::LogGroup
+    Properties: { LogGroupName: !Sub "/aws/lambda/sca-${Stage}-tick", RetentionInDays: 30 }
+
+  TickFunction:
+    Type: AWS::Serverless::Function
+    DependsOn: TickLogs
+    Properties:
+      FunctionName: !Sub sca-${Stage}-tick
+      Description: Every 5 minutes - escalate, sensor fault checks, suggestions, leftover SMS, uptime metric
+      Handler: sca_jobs.handler.tick_handler
+      Timeout: 120
+      ReservedConcurrentExecutions: 1 # never two ticks at once
+      VpcConfig: !If [InVpc, { SubnetIds: !Ref SubnetIds, SecurityGroupIds: !Ref SecurityGroupIds }, !Ref AWS::NoValue]
+      Environment:
+        Variables:
+          SMS_PROVIDER: !Ref SmsProvider
+          SMS_TEST_NUMBERS: !Ref SmsTestNumbers
+          SMS_SENDER_ID: !Ref SmsSenderId
+      Policies:
+        - !If
+          - UseSns
+          - Statement:
+              - Effect: Allow
+                Action: sns:Publish
+                Resource: "*"
+          - !Ref AWS::NoValue
+      Events:
+        Every5Minutes:
+          Type: ScheduleV2
+          Properties:
+            ScheduleExpression: rate(5 minutes)
+            RetryPolicy: { MaximumRetryAttempts: 0 } # the next tick catches up
+
+  PredictionsLogs:
+    Type: AWS::Logs::LogGroup
+    Properties: { LogGroupName: !Sub "/aws/lambda/sca-${Stage}-predictions", RetentionInDays: 30 }
+
+  # The ML jobs (decisions.md D8) call this with their outputs:
+  #   aws lambda invoke --function-name sca-<stage>-predictions --payload file://out.json
+  PredictionsFunction:
+    Type: AWS::Serverless::Function
+    DependsOn: PredictionsLogs
+    Properties:
+      FunctionName: !Sub sca-${Stage}-predictions
+      Description: Model outputs in (floodRisk, binForecasts, airForecasts)
+      Handler: sca_jobs.handler.predictions_handler
+      Timeout: 60
+      VpcConfig: !If [InVpc, { SubnetIds: !Ref SubnetIds, SecurityGroupIds: !Ref SecurityGroupIds }, !Ref AWS::NoValue]
+
+  # ------------------------------------------------------------------ alarms
+  AlarmTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: !Sub sca-${Stage}-alarms
+
+  AlarmEmailSubscription:
+    Type: AWS::SNS::Subscription
+    Condition: HasAlarmEmail
+    Properties: { TopicArn: !Ref AlarmTopic, Protocol: email, Endpoint: !Ref AlarmEmail }
+
+  SensorUptimeAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub sca-${Stage}-sensor-uptime-below-target
+      AlarmDescription: Sensor uptime over the last hour is below the 99.5% target (brief success measure)
+      Namespace: SmartCityAccra
+      MetricName: SensorUptimePercent
+      Statistic: Minimum
+      Period: 300
+      EvaluationPeriods: 3
+      DatapointsToAlarm: 3
+      Threshold: 99.5
+      ComparisonOperator: LessThanThreshold
+      TreatMissingData: breaching # no metric means the tick is not running either
+      AlarmActions: [!Ref AlarmTopic]
+      OKActions: [!Ref AlarmTopic]
+
+  AlertSmsStuckAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub sca-${Stage}-alert-sms-not-sent
+      AlarmDescription: An approved alert has waited over 10 minutes for its SMS
+      Namespace: SmartCityAccra
+      MetricName: AlertSmsWaiting
+      Statistic: Maximum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlarmTopic]
+      OKActions: [!Ref AlarmTopic]
+
+  TickNotRunningAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub sca-${Stage}-tick-not-running
+      AlarmDescription: The 5-minute job has not run for 15 minutes - no escalation to NADMO, no new suggestions
+      Namespace: AWS/Lambda
+      MetricName: Invocations
+      Dimensions: [{ Name: FunctionName, Value: !Ref TickFunction }]
+      Statistic: Sum
+      Period: 900
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: LessThanThreshold
+      TreatMissingData: breaching
+      AlarmActions: [!Ref AlarmTopic]
+      OKActions: [!Ref AlarmTopic]
+
+  TickErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub sca-${Stage}-tick-errors
+      AlarmDescription: The 5-minute job failed twice in a row
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions: [{ Name: FunctionName, Value: !Ref TickFunction }]
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 2
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlarmTopic]
+
+  IngestErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub sca-${Stage}-ingest-errors
+      AlarmDescription: Ingest is failing (usually the database); readings are being retried
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions: [{ Name: FunctionName, Value: !Ref IngestFunction }]
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 5
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlarmTopic]
+
+  IngestThrottlesAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub sca-${Stage}-ingest-throttled
+      AlarmDescription: Ingest hit its 20-at-once cap for 15 minutes - time to switch IngestPipeline to kinesis (D4)
+      Namespace: AWS/Lambda
+      MetricName: Throttles
+      Dimensions: [{ Name: FunctionName, Value: !Ref IngestFunction }]
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 3
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlarmTopic]
+
+  IngestBehindAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Condition: UseKinesis
+    Properties:
+      AlarmName: !Sub sca-${Stage}-ingest-behind
+      AlarmDescription: Readings wait more than 2 minutes in Kinesis before they are stored
+      Namespace: AWS/Lambda
+      MetricName: IteratorAge
+      Dimensions: [{ Name: FunctionName, Value: !Ref IngestFunction }]
+      Statistic: Maximum
+      Period: 300
+      EvaluationPeriods: 2
+      Threshold: 120000
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlarmTopic]
+
+  DeadLettersAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub sca-${Stage}-dead-letters
+      AlarmDescription: Messages were rejected or failed ingest; look at the dead-letter queue
+      Namespace: AWS/SQS
+      MetricName: ApproximateNumberOfMessagesVisible
+      Dimensions: [{ Name: QueueName, Value: !GetAtt DeadLetterQueue.QueueName }]
+      Statistic: Maximum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlarmTopic]
+
+  ApiErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub sca-${Stage}-api-5xx
+      AlarmDescription: The API returned 5 or more server errors in 5 minutes
+      Namespace: AWS/ApiGateway
+      MetricName: 5xx
+      Dimensions:
+        - { Name: ApiId, Value: !Ref HttpApi }
+        - { Name: Stage, Value: $default }
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 5
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlarmTopic]
+
+  PredictionsErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub sca-${Stage}-predictions-errors
+      AlarmDescription: Storing model outputs failed
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions: [{ Name: FunctionName, Value: !Ref PredictionsFunction }]
+      Statistic: Sum
+      Period: 900
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlarmTopic]
+
+Outputs:
+  ApiUrl:
+    Description: Base URL for the frontend (VITE_API_URL)
+    Value: !Sub "https://${HttpApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}/api/v1"
+  UserPoolId:
+    Value: !Ref UserPool
+  UserPoolClientId:
+    Value: !Ref UserPoolClient
+  GatewayPolicyName:
+    Description: Pass to scripts/provision_gateways.py --policy
+    Value: !Ref GatewayPolicy
+  PredictionsFunctionName:
+    Description: The ML jobs invoke this with their outputs
+    Value: !Ref PredictionsFunction
+  DeadLetterQueueUrl:
+    Value: !Ref DeadLetterQueue
+  AlarmTopicArn:
+    Value: !Ref AlarmTopic
+  ReadingsStreamName:
+    Condition: UseKinesis
+    Value: !Ref ReadingsStream

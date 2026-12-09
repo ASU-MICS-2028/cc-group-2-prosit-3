@@ -11,6 +11,10 @@ CLAUDE.md
 credentials*
 secrets*
 .aws/
+certs/
+# AWS SAM: build output, and saved deploy settings (may hold parameter values)
+.aws-sam/
+samconfig.toml
 
 # Databases and data dumps
 *.db

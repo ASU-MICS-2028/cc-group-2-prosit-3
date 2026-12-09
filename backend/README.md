@@ -13,10 +13,12 @@ Changes this code proposes to the contract: [docs/contract-proposals.md](../docs
 | `sca_core/` | Rules and logic with no AWS code: message checks, status and health, access rules, approval workflow, suggestion engine, route planning, storage | imported by the others |
 | `sca_ingest/` | Sensor messages in: IoT Core rule → Lambda, or IoT Core → Kinesis → Lambda | Lambda |
 | `sca_api/` | REST API (FastAPI), contract §6 | Lambda behind API Gateway (via Mangum) |
-| `sca_jobs/` | Every-5-minutes tick (escalate, suggest) and the entry point for model outputs | Lambda on an EventBridge schedule |
-| `db/` | `schema.sql` (TimescaleDB, also runs on plain PostgreSQL) and `seed.sql` (zones, sensors, demo staff) | |
+| `sca_jobs/` | Every-5-minutes tick (escalate, fault checks, suggest, leftover SMS, uptime metric) and the entry point for model outputs | Lambda on an EventBridge schedule |
+| `db/` | `schema.sql` (TimescaleDB, also runs on plain PostgreSQL), `seed.sql` (zones, sensors, demo staff), `migrations/` for databases made from an older schema | |
+| `template.yaml` | Everything in AWS: Lambdas, HTTP API, Cognito, IoT rule and gateway policy, dead-letter queue, alarms. Steps in [DEPLOY.md](DEPLOY.md) | `sam deploy` |
 | `scripts/load_demo.py` | Loads a simulated storm day through the real ingest code | by hand |
-| `tests/` | 180+ tests; they start their own throwaway PostgreSQL | `uv run pytest` |
+| `scripts/provision_gateways.py` | An IoT thing and X.509 certificate per gateway | by hand, once |
+| `tests/` | 220+ tests; they start their own throwaway PostgreSQL | `uv run pytest` |
 
 ## Run it locally
 
@@ -86,6 +88,7 @@ GitHub Actions runs all of this, plus a TimescaleDB smoke test ([.github/workflo
 scripts/build_lambda.sh   # -> dist/lambda.zip (Python 3.12, arm64, about 13 MB)
 ```
 One zip holds every handler; each Lambda function points at a different one (listed at the top of the script).
+To deploy it with everything else, see [DEPLOY.md](DEPLOY.md).
 
 ## Settings (environment variables)
 
@@ -97,6 +100,9 @@ One zip holds every handler; each Lambda function points at a different one (lis
 | `DEVICE_ID_PEPPER` | API | secret mixed into citizen device IDs before hashing. **Required** outside dev mode: 32+ random characters (the API refuses to start otherwise). Changing it later unlinks citizens from their old reports |
 | `CORS_ORIGINS` | API | comma-separated dashboard/app origins (default `http://localhost:5173`) |
 | `DLQ_URL` | ingest | SQS queue for messages that fail validation (optional) |
+| `SMS_PROVIDER` | API, tick | `log` (default: SMS only written to the log) or `sns` (Amazon SNS) |
+| `SMS_TEST_NUMBERS` | API, tick | the team's test phones, the only numbers SMS ever goes to: `+233200000001,+233200000002:tw` (`:tw`/`:ga` picks the language, default English) |
+| `SMS_SENDER_ID` | API, tick | alphanumeric sender ID, if one is registered (optional) |
 
 ## How the pieces fit
 
@@ -110,6 +116,8 @@ every 5 min ─► sca_jobs.tick ─► expire_due (unopened act-now → escalat
 ML jobs ─► sca_jobs.predictions_handler ─► flood_risk, bin_forecasts, air_forecasts
 
 officer ─► sca_api /suggestions/{id}/actions ─► workflow.apply ─► alerts + audit
+                                                                └► sms.dispatch_pending ─► test phones
+                                                                   (the tick retries anything left)
 ```
 
 Rules worth knowing:
@@ -117,4 +125,6 @@ Rules worth knowing:
 - **Offline or in-maintenance sensors never trigger a suggestion.**
 - **The audit table cannot be changed**: a database trigger blocks `UPDATE`, `DELETE` and `TRUNCATE`.
 - **Citizen device IDs are never stored**, only a peppered SHA-256 hash.
+- **SMS goes only to `SMS_TEST_NUMBERS`.** Phone numbers are never stored in the database, the API or the audit log
+  (logs show `+233…001`). `delivery.total` stays the audience size; `delivered`/`failed` count the test phones.
 - **Thresholds** live in `sca_core/rules.py` and must match `frontend/src/lib/status.ts`.

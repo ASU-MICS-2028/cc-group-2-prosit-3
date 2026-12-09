@@ -111,3 +111,18 @@ Prices change: check the AWS pricing pages before quoting numbers in the report.
 | Terraform | Multi-cloud | Not needed here |
 
 **Recommendation:** SAM: our stack is mostly Lambdas, and the zip is already built.
+**Built:** `backend/template.yaml`, steps in `backend/DEPLOY.md`. The pipeline (D4) and the VPC are parameters, so those choices do not need a template change.
+
+## D10. SMS provider (contract §8, question 4)
+
+**Status:** Needs Alice and Isaac. Built with the recommendation; the provider is one setting (`SMS_PROVIDER`).
+
+| Option | For | Against |
+|---|---|---|
+| **Amazon SNS** (direct SMS) | Already in our AWS account and IAM; no new contract; its sandbox only sends to verified numbers, which enforces "test numbers only" | Sender IDs and delivery to Ghanaian networks depend on SNS country support (check the SNS supported-countries page); costlier per message than local providers |
+| Ghanaian aggregator (e.g. Hubtel, Arkesel, mNotify) | Local rates; registered sender ID such as "AMA-ALERT" that people trust; direct links to MTN, Telecel and AirtelTigo | Account and sender ID registration take time (contract §8 q4); another API key to keep secret |
+| Twilio | Good API and delivery reports | Costly for Ghana; another account |
+
+**Recommendation:** SNS for the pilot, sending only to the team's verified test phones. For a real launch, move to a
+Ghanaian aggregator with a registered sender ID: it is one more `Sender` class in `sca_core/sms.py`.
+Isaac: check what the NCA and the networks need for a public-alert sender ID.

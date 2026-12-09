@@ -5,6 +5,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
+from sca_core.sms import SmsConfig
+
 DEV_PEPPER = "dev-pepper-change-me"
 
 
@@ -26,6 +28,8 @@ class Settings:
     device_pepper: str = DEV_PEPPER
     # Allowed browser origins for the dashboard and apps.
     cors_origins: list[str] = field(default_factory=lambda: ["http://localhost:5173"])
+    # Where approved alerts go by SMS: provider and the team's test phones only.
+    sms: SmsConfig = field(default_factory=SmsConfig)
     # Replaceable in tests, so "now" can be a fixed moment of the demo day.
     clock: Callable[[], datetime] = _utcnow
 
@@ -48,4 +52,5 @@ class Settings:
             cognito_client_id=e.get("COGNITO_CLIENT_ID", ""),
             device_pepper=e.get("DEVICE_ID_PEPPER", DEV_PEPPER),
             cors_origins=[o for o in e.get("CORS_ORIGINS", "http://localhost:5173").split(",") if o],
+            sms=SmsConfig.from_env(),
         )

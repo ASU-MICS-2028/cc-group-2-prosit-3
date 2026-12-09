@@ -56,3 +56,18 @@ def test_bad_values_rejected(conn):
         conn.execute("INSERT INTO readings (sensor_id, ts, battery) VALUES ('DL-MK-02', %s, 120)", (TS,))
     with pytest.raises(psycopg.errors.CheckViolation):
         conn.execute("UPDATE users SET role = 'mayor' WHERE user_id = 'U-01'")
+
+
+def test_sms_migration_matches_schema(db_url):
+    """Old database + migration == new schema, for the alerts table."""
+    from tests.conftest import DB_DIR
+
+    cols = "SELECT column_name, data_type, column_default FROM information_schema.columns "
+    cols += "WHERE table_name = 'alerts' ORDER BY column_name"
+    with psycopg.connect(db_url, autocommit=True) as conn:
+        want = conn.execute(cols).fetchall()
+        conn.execute("DROP INDEX alerts_sms_waiting")
+        conn.execute("ALTER TABLE alerts DROP COLUMN sms_state, DROP COLUMN sms_claimed_at")
+        for _ in range(2):  # safe to run twice
+            conn.execute((DB_DIR / "migrations" / "001_alert_sms.sql").read_text())
+        assert conn.execute(cols).fetchall() == want

@@ -1,13 +1,15 @@
 """Approval workflow: suggestions, actions, alerts, NADMO acknowledgement, audit."""
 
 import json
+import logging
 from datetime import datetime
 from typing import Any, Literal
 
 import psycopg
-from fastapi import APIRouter, Body, Query
+from fastapi import APIRouter, BackgroundTasks, Body, FastAPI, Query, Request
 
 from sca_core.access import Principal, check_zone, require_role
+from sca_core.sms import dispatch_pending
 from sca_core.suggest import audience, expire_due, new_id, review_of, suggestion_of
 from sca_core.workflow import PENDING, WorkflowError, apply
 
@@ -16,6 +18,7 @@ from ..errors import ApiError, bad_request, not_found
 from ..jsonutil import z
 
 router = APIRouter(tags=["workflow"])
+log = logging.getLogger("sca.api")
 
 ZoneParam = Literal["east-legon", "makola"]
 KindParam = Literal["flood", "waste", "air"]
@@ -151,8 +154,25 @@ def get_suggestion(sid: str, conn: Conn, who: Caller, now: Now):
     return z(_detail(conn, _load(conn, who, sid)))
 
 
+def _send_sms(app: FastAPI, alert_id: str, now: datetime) -> None:
+    """Sends one approved alert's SMS. Failures are left for the tick to retry."""
+    try:
+        with app.state.pool.connection() as conn:
+            dispatch_pending(conn, app.state.settings.sms, now, alert_id=alert_id)
+    except Exception:  # noqa: BLE001 - the officer already has their answer; the tick retries
+        log.exception("SMS dispatch for %s failed; the scheduled tick will retry", alert_id)
+
+
 @router.post("/suggestions/{sid}/actions")
-def act(sid: str, conn: Conn, who: Caller, now: Now, body: dict[str, Any] = Body(...)):
+def act(
+    sid: str,
+    conn: Conn,
+    who: Caller,
+    now: Now,
+    request: Request,
+    tasks: BackgroundTasks,
+    body: dict[str, Any] = Body(...),
+):
     """Workflow action: open, edit, approve or reject (contract §6.5)."""
     require_role(who, "ama")
     expire_due(conn, now)
@@ -195,8 +215,8 @@ def act(sid: str, conn: Conn, who: Caller, now: Now, body: dict[str, Any] = Body
         alert_id = new_id("alt", now)
         conn.execute(
             """INSERT INTO alerts (id, suggestion_id, kind, zone_id, scope, severity, title, messages, channels,
-                                   is_public, copy_nadmo, sent_at, sent_by, delivery)
-               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
+                                   is_public, copy_nadmo, sent_at, sent_by, delivery, sms_state)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
             (
                 alert_id,
                 sid,
@@ -212,6 +232,7 @@ def act(sid: str, conn: Conn, who: Caller, now: Now, body: dict[str, Any] = Body
                 now,
                 who.user_id,
                 json.dumps({"total": aud.count, "delivered": 0, "failed": 0}),
+                "pending" if r.channels.get("sms") else "none",
             ),
         )
         _audit(
@@ -222,6 +243,12 @@ def act(sid: str, conn: Conn, who: Caller, now: Now, body: dict[str, Any] = Body
             "send",
             {"alert": alert_id, "recipients": aud.count, "channels": r.channels, "copyNadmo": r.copy_nadmo},
         )
+        if r.channels.get("sms"):
+            # Commit first so the sender sees the alert. It runs as a background task
+            # (on Lambda, Mangum waits for it before returning).
+            # If this fails, the scheduled tick sends it within 5 minutes.
+            conn.commit()
+            tasks.add_task(_send_sms, request.app, alert_id, now)
 
     return z(_detail(conn, _load(conn, who, sid)))
 

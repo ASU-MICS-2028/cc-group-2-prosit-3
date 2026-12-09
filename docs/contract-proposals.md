@@ -18,6 +18,7 @@
 | 8 | Rain gauge ID prefix **`RG`** in the §2 table (`RG-MK-01`) | §4 already uses these IDs; §2 does not list the prefix | — |
 | 9 | **Model outputs go in through one entry point**: `{ "floodRisk": [...], "binForecasts": [...], "airForecasts": [...] }` (each list optional, §5 shapes). Valid items are stored and invalid ones reported back. Re-sending the same zone and time replaces the earlier row | Gives the ML jobs one clear, safe-to-retry way in | ML |
 | 9b | **`flags` on each sensor** in `GET /sensors`: `[{ "code": "stuck" \| "spike" \| "disagrees" \| "battery-soon", "message": "..." }]`, set every 5 minutes by simple fault checks. A lone act-now drain that **disagrees** with its neighbours on a dry day makes a **watch** suggestion (not act-now) whose evidence says "check DL-..: it may be faulty" | Brief week 2: anomaly detection and predictive maintenance. Design brief §8.2: "nearby sensors agreeing or not" | FE, ML |
+| 9c | **SMS results**: once the SMS is sent, `delivery` gains `"smsMode": "test"` and `delivered`/`failed` count the team's test phones (`total` stays the audience size). The suggestion's `log` gains a `system` entry with action **`sms`** after `send` | Stage 10. Shows honestly that only test phones got the message | FE |
 
 ## Clarifications (the contract is silent or ambiguous)
 

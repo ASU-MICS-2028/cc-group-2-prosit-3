@@ -157,9 +157,14 @@ CREATE TABLE alerts (                             -- what was actually sent
   copy_nadmo     boolean NOT NULL,
   sent_at        timestamptz NOT NULL,
   sent_by        text NOT NULL REFERENCES users,
-  delivery       jsonb NOT NULL DEFAULT '{"total": 0, "delivered": 0, "failed": 0}'
+  delivery       jsonb NOT NULL DEFAULT '{"total": 0, "delivered": 0, "failed": 0}',
+  -- SMS dispatch: 'none' (SMS not chosen), 'pending' (waiting to send),
+  -- 'sending' (claimed by a sender at sms_claimed_at), 'done'.
+  sms_state      text NOT NULL DEFAULT 'none' CHECK (sms_state IN ('none', 'pending', 'sending', 'done')),
+  sms_claimed_at timestamptz
 );
 CREATE INDEX alerts_zone_sent ON alerts (zone_id, sent_at DESC);
+CREATE INDEX alerts_sms_waiting ON alerts (sent_at) WHERE sms_state IN ('pending', 'sending');
 
 CREATE TABLE alert_acks (                         -- NADMO "seen it"
   alert_id  text NOT NULL REFERENCES alerts,

@@ -15,6 +15,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from sca_core.access import require_role
+from sca_core.uptime import TARGET_PERCENT, sensor_uptime
 
 from ..deps import Caller, Conn, Now
 from ..errors import bad_request, conflict, not_found
@@ -22,8 +23,6 @@ from ..jsonutil import iso, z
 
 router = APIRouter(tags=["open data and impact"])
 
-# Normal reporting interval per type (contract §3.3), for the uptime measure.
-EXPECTED_EVERY = {"drain": 5, "bin": 15, "air": 10, "rain": 5}
 LICENCE = "Draft: open licence to be confirmed (proposed CC BY 4.0)"
 MAX_OPEN_DAYS = 31
 
@@ -129,30 +128,7 @@ def metrics(conn: psycopg.Connection, start: datetime, end: datetime) -> dict[st
     # (uptime) use a half-open window so each slot is counted once.
     args = {"from": start, "to": end}
 
-    # Sensor uptime: share of expected reporting slots that had at least one reading.
-    uptime = conn.execute(
-        """SELECT s.type,
-                  -- FILTER: a sensor with no readings gives one all-NULL row, which
-                  -- count(DISTINCT (a, b)) would otherwise count as a slot.
-                  count(DISTINCT (r.sensor_id, date_bin(make_interval(mins => e.every), r.ts,
-                                                         TIMESTAMPTZ '2000-01-01Z')))
-                    FILTER (WHERE r.sensor_id IS NOT NULL) AS got,
-                  e.every
-           FROM sensors s
-           JOIN unnest(%(types)s::text[], %(every)s::int[]) AS e(type, every) ON e.type = s.type
-           LEFT JOIN readings r ON r.sensor_id = s.sensor_id AND r.ts >= %(from)s AND r.ts < %(to)s
-           GROUP BY s.type, e.every""",
-        {**args, "types": list(EXPECTED_EVERY), "every": list(EXPECTED_EVERY.values())},
-    ).fetchall()
-    n_sensors = {r["type"]: r["n"] for r in conn.execute("SELECT type, count(*) AS n FROM sensors GROUP BY type")}
-    minutes = (end - start).total_seconds() / 60
-    by_type = {}
-    got_all = expected_all = 0
-    for u in uptime:
-        expected = n_sensors[u["type"]] * int(minutes // u["every"])
-        got_all += u["got"]
-        expected_all += expected
-        by_type[u["type"]] = round(100 * u["got"] / expected, 1) if expected else None
+    up = sensor_uptime(conn, start, end)
 
     sug = conn.execute(
         """SELECT count(*) AS total,
@@ -206,7 +182,11 @@ def metrics(conn: psycopg.Connection, start: datetime, end: datetime) -> dict[st
         "from": start,
         "to": end,
         "simulated": True,
-        "sensors": {"uptimePercent": pct(got_all, expected_all), "uptimeTargetPercent": 99.5, "uptimeByType": by_type},
+        "sensors": {
+            "uptimePercent": up.percent,
+            "uptimeTargetPercent": TARGET_PERCENT,
+            "uptimeByType": up.by_type,
+        },
         "alerts": {
             "suggestions": sug["total"],
             "sent": sug["sent"],

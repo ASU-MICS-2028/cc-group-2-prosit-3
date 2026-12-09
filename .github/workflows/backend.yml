@@ -35,6 +35,21 @@ jobs:
       - run: uv run ruff format --check .
       - run: uv run pytest -q
 
+  aws:
+    # The SAM template is valid, and the Lambda zip it deploys can be built.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uvx cfn-lint template.yaml
+      - run: scripts/build_lambda.sh
+      - name: every handler in the template is in the zip
+        run: |
+          for h in $(grep -oE 'sca_[a-z]+\.[a-z_.]+_?handler' template.yaml | sort -u); do
+            mod=${h%.*}; f="dist/lambda/${mod//.//}.py"
+            test -f "$f" && grep -q "def ${h##*.}(" "$f" && echo "ok $h" || { echo "missing $h"; exit 1; }
+          done
+
   simulator:
     runs-on: ubuntu-latest
     defaults:
