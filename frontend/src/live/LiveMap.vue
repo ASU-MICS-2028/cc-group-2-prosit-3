@@ -8,12 +8,15 @@ import L from 'leaflet'
 import { CloudRain, Trash2, Waves, Wind } from 'lucide'
 import { iconSvg } from '../lib/icon'
 import { STATUS_HEX } from '../lib/status'
+import { attachBasemap, basemap, dimStyle } from '../lib/basemap'
 import { LEVEL_WORD, ZONES, controls, level, live, type LiveSensor } from './liveStore'
 
 const props = defineProps<{ zone: string; legend?: boolean }>()
 const el = ref<HTMLDivElement>()
 let map: L.Map | undefined
 const markers = new Map<string, { m: L.Marker; key: string }>()
+let stopBasemap: (() => void) | undefined
+let dim: L.Polygon | undefined
 const ICONS = { drain: Waves, bin: Trash2, air: Wind, rain: CloudRain }
 const UNIT = { drain: '%', bin: '%', air: 'µg/m³', rain: 'mm/h' }
 
@@ -72,13 +75,9 @@ onMounted(() => {
   if (!el.value) return
   map = L.map(el.value, { zoomControl: false, attributionControl: true, zoomSnap: 0.25 })
   L.control.zoom({ position: 'topright' }).addTo(map)
-  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    attribution: '&copy; OpenStreetMap contributors',
-    maxZoom: 19,
-    className: 'tiles-muted',
-  }).addTo(map)
+  stopBasemap = attachBasemap(map, (b) => dim?.setStyle(dimStyle(b))) // street map or satellite
   const world: [number, number][] = [[85, -180], [85, 180], [-85, 180], [-85, -180]]
-  L.polygon([world, ...ZONES.map((z) => z.outline)], { stroke: false, fillColor: '#f2f2f0', fillOpacity: 0.62, interactive: false }).addTo(map)
+  dim = L.polygon([world, ...ZONES.map((z) => z.outline)], { stroke: false, ...dimStyle(basemap.value), interactive: false }).addTo(map)
   for (const z of ZONES) {
     L.polygon(z.outline, { color: '#111111', weight: 1.5, fill: false, interactive: false }).addTo(map)
     const top = z.outline.reduce((a, b) => (b[0] > a[0] ? b : a))
@@ -89,7 +88,10 @@ onMounted(() => {
   draw()
   el.value.addEventListener('click', onClick)
 })
-onBeforeUnmount(() => map?.remove())
+onBeforeUnmount(() => {
+  stopBasemap?.()
+  map?.remove()
+})
 watch(() => Object.values(live.sensors).map((s) => s.pulse).join(), draw)
 </script>
 

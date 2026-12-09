@@ -14,6 +14,7 @@ import NetworkDiagram from './NetworkDiagram.vue'
 import ZoneDetail from './ZoneDetail.vue'
 import { LEVEL_WORD, ZONES, connect, controls, hhmm, level, limitsFor, live } from './liveStore'
 import { SNAPSHOT } from '../data/backend'
+import { basemap } from '../lib/basemap'
 
 onMounted(connect)
 
@@ -80,6 +81,13 @@ const zoneName = (id: string) => ZONES.find((z) => z.id === id)?.name ?? id
         <span class="label">Speed</span>
         <div class="segmented" role="group" aria-label="Simulation speed">
           <button v-for="sp in speeds" :key="sp" :aria-pressed="live.speed === sp" @click="controls.speed(sp)">{{ sp }}×</button>
+        </div>
+      </div>
+      <div class="group">
+        <span class="label">Map</span>
+        <div class="segmented" role="group" aria-label="Map background">
+          <button :aria-pressed="basemap === 'street'" @click="basemap = 'street'">Street</button>
+          <button :aria-pressed="basemap === 'satellite'" @click="basemap = 'satellite'">Satellite</button>
         </div>
       </div>
       <span v-if="SNAPSHOT" class="hint">Playback of a recorded run. Weather and network buttons work when the system runs locally (make up).</span>

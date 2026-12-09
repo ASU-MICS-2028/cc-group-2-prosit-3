@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import L from 'leaflet'
 import { Trash2, Waves, Wind } from 'lucide'
 import type { Reading, SensorType, ZoneId } from '../types'
 import { ZONES, isLowBattery, readingsAt } from '../data/mock'
 import { STATUS_HEX, STATUS_LABEL, THRESHOLDS } from '../lib/status'
 import { iconSvg } from '../lib/icon'
+import { attachBasemap, basemap, dimStyle } from '../lib/basemap'
+import Sensor3D from './Sensor3D.vue'
 
 export type Layer = 'all' | SensorType
 
@@ -27,6 +29,12 @@ const el = ref<HTMLDivElement>()
 let map: L.Map | undefined
 let sensorLayer: L.LayerGroup | undefined
 let resizeObserver: ResizeObserver | undefined
+let stopBasemap: (() => void) | undefined
+let dim: L.Polygon | undefined
+
+/** The sensor opened in the 3D view (clicked on the map). */
+const selectedId = ref<string | null>(null)
+const selected = computed(() => (selectedId.value ? readingsAt(props.hour).find((r) => r.sensor.id === selectedId.value) : undefined))
 
 function tooltipHtml(r: Reading): string {
   const s = r.sensor
@@ -43,6 +51,7 @@ function tooltipHtml(r: Reading): string {
       </div>
       <div class="tip-meta">Limit ${THRESHOLDS[s.type].danger} ${r.unit} · ${battery}</div>
       <div class="tip-meta">${lastSeen}</div>
+      <div class="tip-cta">Click for 3D view</div>
     </div>`
 }
 
@@ -76,6 +85,7 @@ function drawSensors() {
     })
     L.marker([s.lat, s.lng], { icon, keyboard: true, title: `${s.id} ${s.place}` })
       .bindTooltip(tooltipHtml(r), { className: 'sensor-tip', direction: 'top', offset: [0, -14] })
+      .on('click', () => (selectedId.value = s.id))
       .addTo(sensorLayer)
   }
 }
@@ -91,12 +101,8 @@ onMounted(() => {
   map = L.map(el.value, { zoomControl: false, attributionControl: true })
   L.control.zoom({ position: 'topright' }).addTo(map)
 
-  // OpenStreetMap tiles, turned grey with CSS (.tiles-muted) so status colours stand out.
-  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    attribution: '&copy; OpenStreetMap contributors',
-    maxZoom: 19,
-    className: 'tiles-muted',
-  }).addTo(map)
+  // Street map (grey) or satellite photos, from the switch at the top left.
+  stopBasemap = attachBasemap(map, (b) => dim?.setStyle(dimStyle(b)))
 
   // Dim everything except the pilot zones: a world-sized polygon with the zones cut out as holes.
   const world: [number, number][] = [
@@ -105,10 +111,9 @@ onMounted(() => {
     [-85, 180],
     [-85, -180],
   ]
-  L.polygon([world, ...ZONES.map((z) => z.outline)], {
+  dim = L.polygon([world, ...ZONES.map((z) => z.outline)], {
     stroke: false,
-    fillColor: '#f2f2f0',
-    fillOpacity: 0.62,
+    ...dimStyle(basemap.value),
     interactive: false,
   }).addTo(map)
 
@@ -131,6 +136,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   resizeObserver?.disconnect()
+  stopBasemap?.()
   map?.remove()
 })
 
@@ -146,6 +152,12 @@ function showAll() {
 <template>
   <div class="map-wrap panel">
     <div ref="el" class="map" role="region" aria-label="Map of Accra pilot zones with sensors" />
+
+    <!-- Background switch (top-left) -->
+    <div class="overlay basemap segmented" role="group" aria-label="Map background">
+      <button :aria-pressed="basemap === 'street'" @click="basemap = 'street'">Street</button>
+      <button :aria-pressed="basemap === 'satellite'" @click="basemap = 'satellite'">Satellite</button>
+    </div>
 
     <!-- Legend (bottom-left) -->
     <div class="overlay legend">
@@ -173,6 +185,10 @@ function showAll() {
         </button>
       </div>
     </div>
+
+    <Teleport to="body">
+      <Sensor3D v-if="selected" :key="selected.sensor.id" :reading="selected" :hour="hour" @close="selectedId = null" />
+    </Teleport>
   </div>
 </template>
 
@@ -224,6 +240,11 @@ function showAll() {
 }
 .ic :deep(svg) {
   display: block;
+}
+.basemap {
+  left: var(--s4);
+  top: var(--s4);
+  box-shadow: 0 0 0 1px var(--line);
 }
 .layers {
   right: var(--s4);
@@ -314,5 +335,13 @@ function showAll() {
 .tip-meta {
   font-size: 12px;
   color: var(--ink-muted);
+}
+.tip-cta {
+  margin-top: 4px;
+  font-size: 12px;
+  font-weight: 500;
+}
+.pin-wrap {
+  cursor: pointer;
 }
 </style>
