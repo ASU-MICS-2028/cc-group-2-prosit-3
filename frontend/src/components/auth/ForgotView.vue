@@ -5,6 +5,7 @@
  */
 import { ref } from 'vue'
 import AuthLayout from './AuthLayout.vue'
+import BackButton from '../BackButton.vue'
 import { AuthError, requestReset } from '../../stores/session'
 
 const email = ref('')
@@ -42,7 +43,7 @@ async function submit() {
     </div>
 
     <form v-else class="form" @submit.prevent="submit">
-      <a class="back text-link" href="#/login">← Back to sign in</a>
+      <BackButton class="back" fallback="#/login" label="Back to sign in" />
       <div class="form-head">
         <h2>Reset your password</h2>
         <p>Enter the email you sign in with. We'll send a link to choose a new password.</p>

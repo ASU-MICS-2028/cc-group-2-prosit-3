@@ -9,6 +9,8 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { api } from '../../data/backend'
 import { ZONES } from '../../data/mock'
 import { STATUS_HEX } from '../../lib/status'
+import BackButton from '../BackButton.vue'
+import { homeHref, homeLabel } from '../../lib/nav'
 
 interface ZoneStatus {
   zoneId: string
@@ -91,7 +93,10 @@ const dateText = (iso?: string) => (iso ? new Date(iso).toLocaleDateString('en-G
           <b>Prototype: every number here comes from simulated sensors.</b>
         </p>
       </div>
-      <a class="btn outline" href="#/">Back to dashboard</a>
+      <div class="head-actions">
+        <BackButton />
+        <a class="btn outline" :href="homeHref()">{{ homeLabel() }}</a>
+      </div>
     </header>
 
     <p v-if="failed" class="panel note">The open data service is not reachable right now. Start the backend (make up) and reload.</p>
@@ -217,6 +222,12 @@ const dateText = (iso?: string) => (iso ? new Date(iso).toLocaleDateString('en-G
 </template>
 
 <style scoped>
+.head-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  align-self: start;
+}
 .open {
   max-width: 1080px;
   margin: 0 auto;

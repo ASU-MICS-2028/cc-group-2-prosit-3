@@ -6,6 +6,7 @@
  */
 import { computed, reactive, ref, watch } from 'vue'
 import PasswordField from '../auth/PasswordField.vue'
+import BackButton from '../BackButton.vue'
 import {
   AuthError, HOME, ROLE_NAME, ZONE_NAME, changePassword, initials, passwordStrength, refreshMe, session, signOut, updateProfile,
 } from '../../stores/session'
@@ -104,6 +105,7 @@ const LANGS = [
 
     <section class="panel main">
       <div class="tabs" role="tablist" aria-label="Account sections">
+        <BackButton class="tab-back" :fallback="HOME[u.role]" />
         <a role="tab" href="#/profile" :aria-selected="props.tab === 'details'">Personal details</a>
         <a role="tab" href="#/profile/security" :aria-selected="props.tab === 'security'">Password and security</a>
       </div>
@@ -265,6 +267,10 @@ dd {
   gap: var(--s1);
   padding: var(--s3) var(--s4) 0;
   border-bottom: 1px solid var(--line);
+}
+.tab-back {
+  align-self: center;
+  margin: 0 var(--s3) var(--s2) 0;
 }
 .tabs a {
   padding: var(--s3) var(--s4);

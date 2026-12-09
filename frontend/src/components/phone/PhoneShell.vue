@@ -2,6 +2,7 @@
 import type { Role } from '../../types'
 import { session } from '../../stores/session'
 import UserMenu from '../UserMenu.vue'
+import BackButton from '../BackButton.vue'
 
 /* Shows a phone app inside a phone outline on a laptop; full screen on a real phone. */
 defineProps<{ role: Role; caption: string }>()
@@ -10,6 +11,7 @@ defineProps<{ role: Role; caption: string }>()
 <template>
   <div class="stage">
     <div class="demo-bar">
+      <BackButton :fallback="role === 'citizen' ? '#/login' : '#/collector'" />
       <b class="name">SmartCity Accra</b>
       <template v-if="role === 'citizen'">
         <span class="label">Citizen app · no sign-in needed</span>
