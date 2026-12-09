@@ -11,11 +11,24 @@ IoT Core comes later (see the end of this page).
 | Region | Europe (Ireland), `eu-west-1` |
 | Server | `smartcity-accra`, `m7i-flex.large` (2 vCPU, 8 GB, free-plan eligible), Ubuntu 24.04, 30 GB disk |
 | Address | Elastic IP `108.128.217.160`, which stays the same when the server is stopped and started |
-| Web app | http://ec2-108-128-217-160.eu-west-1.compute.amazonaws.com:5173 (AWS's free DNS name for that IP) |
-| Firewall | `smartcity-accra-sg`: 5173 (web app) and 9001 (live view broker) open to everyone. SSH (22) only from one address. 5432 (database) and 1883 (MQTT) closed |
+| Web app | **https://108-128-217-160.sslip.io** (HTTPS, standard port, production build). Also http://ec2-108-128-217-160.eu-west-1.compute.amazonaws.com and, for the old link, port 5173 |
+| Firewall | `smartcity-accra-sg`: 80 and 443 (web), plus 5173 and 9001 for the old link, open to everyone. SSH (22) only from one address. 5432 (database) and 1883 (MQTT) closed |
 | Secrets | Database password and login secret are generated on the server at first boot (`docker-compose.override.yml`). They are never in git |
 
 Demo logins use the password `demo1234` (see the README).
+
+## Public entry point (HTTPS)
+`infra/aws/docker-compose.web.yml` adds a `web` service: Vite builds the app once (`frontend/Dockerfile`) and
+Caddy serves it on ports 80 and 443, forwarding `/api` to the API and `/mqtt` (WebSocket) to the broker.
+`sslip.io` turns the Elastic IP into a hostname (`108-128-217-160.sslip.io`), so Caddy can get a free
+Let's Encrypt certificate (Let's Encrypt does not issue certificates for EC2 DNS names). Many school, office
+and mobile networks block unusual ports such as 5173, so the standard ports matter.
+
+```bash
+# on the server, in ~/app (.env is not committed)
+printf 'SITE_HOST=108-128-217-160.sslip.io\nEC2_HOST=ec2-108-128-217-160.eu-west-1.compute.amazonaws.com\n' > .env
+docker compose -f docker-compose.yml -f docker-compose.override.yml -f infra/aws/docker-compose.web.yml up -d --build web
+```
 
 ## Scripts (`infra/aws/`)
 
@@ -43,9 +56,7 @@ Elastic IP and delete the security group and key pair.
 
 ## Known limits of this first step
 
-- It runs Vite's development server on port 5173 over plain HTTP, which is fine for a class demo
-  but not for production. Next: build the web app (`npm run build`) and serve it from S3 + CloudFront
-  over HTTPS.
+- The web app is served by Caddy on the same server. Next: S3 + CloudFront with a real domain.
 - The database is a container on the same server. Next: Amazon RDS for PostgreSQL (set `DATABASE_URL`).
 - The broker is Mosquitto on the same server. Next: AWS IoT Core (set `MQTT_HOST`, `MQTT_PORT=8883`
   and `MQTT_TLS_*`; the simulator takes `--tls-ca/--tls-cert/--tls-key`). The browser live view connects
