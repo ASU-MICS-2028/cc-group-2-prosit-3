@@ -29,6 +29,9 @@
 		file_server
 		@assets path /assets/*
 		header @assets Cache-Control "public, max-age=31536000, immutable"
+		# the page itself is always re-checked, so people get a new version as soon as it is deployed
+		@page not path /assets/*
+		header @page Cache-Control "no-cache"
 	}
 
 	header {
