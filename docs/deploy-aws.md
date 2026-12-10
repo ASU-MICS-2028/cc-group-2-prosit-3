@@ -11,11 +11,18 @@ IoT Core comes later (see the end of this page).
 | Region | Europe (Ireland), `eu-west-1` |
 | Server | `smartcity-accra`, `m7i-flex.large` (2 vCPU, 8 GB, free-plan eligible), Ubuntu 24.04, 30 GB disk |
 | Address | Elastic IP `108.128.217.160`, which stays the same when the server is stopped and started |
-| Web app | **http://ec2-108-128-217-160.eu-west-1.compute.amazonaws.com** (standard port, production build) and **https://108-128-217-160.sslip.io** (HTTPS). Some school and office firewalls (e.g. FortiGuard "Dynamic DNS" category) block sslip.io, so share the EC2 address with people on those networks. The old :5173 link still works |
+| Web app | **https://d1nuovat96cddz.cloudfront.net** (Amazon CloudFront in front of the server: HTTPS with Amazon's certificate, trusted everywhere and not blocked as dynamic DNS). Also http://ec2-108-128-217-160.eu-west-1.compute.amazonaws.com, https://108-128-217-160.sslip.io (blocked by some firewalls) and the old :5173 link |
 | Firewall | `smartcity-accra-sg`: 80 and 443 (web), plus 5173 and 9001 for the old link, open to everyone. SSH (22) only from one address. 5432 (database) and 1883 (MQTT) closed |
 | Secrets | Database password and login secret are generated on the server at first boot (`docker-compose.override.yml`). They are never in git |
 
 Demo logins use the password `demo1234` (see the README).
+
+## CloudFront (the address to share)
+Browsers now try HTTPS first, and Let's Encrypt will not issue certificates for EC2 DNS names, so the
+plain EC2 address shows security errors on many laptops and phones. CloudFront distribution
+`E1KFBPIG7N1FG4` (`d1nuovat96cddz.cloudfront.net`) serves the site over HTTPS with Amazon's certificate
+and forwards to the server's port 80: `/assets/*` is cached, everything else (API, WebSocket) is not
+cached and keeps every header except Host, so Caddy sees the EC2 host name. Covered by the free tier.
 
 ## Public entry point (HTTPS)
 `infra/aws/docker-compose.web.yml` adds a `web` service: Vite builds the app once (`frontend/Dockerfile`) and
