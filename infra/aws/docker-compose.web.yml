@@ -5,8 +5,6 @@ services:
     build:
       context: .
       dockerfile: frontend/Dockerfile
-      args:
-        VITE_MQTT_WS: wss://${SITE_HOST}/mqtt
     image: smartcity-accra/web
     environment:
       SITE_HOST: ${SITE_HOST}

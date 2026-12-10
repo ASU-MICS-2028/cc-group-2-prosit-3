@@ -68,7 +68,14 @@ export interface Outage {
   end: number
 }
 
-const BROKER_URL = (import.meta.env.VITE_MQTT_WS as string | undefined) ?? `ws://${location.hostname || 'localhost'}:9001`
+// The broker's WebSocket. Production (served by Caddy, infra/aws/Caddyfile): /mqtt on the same address
+// as the page, so it works on whichever host name people use and through firewalls that only allow
+// ports 80/443. Development: Mosquitto's own port 9001, unless VITE_MQTT_WS says otherwise.
+const BROKER_URL =
+  (import.meta.env.VITE_MQTT_WS as string | undefined) ||
+  (import.meta.env.DEV
+    ? `ws://${location.hostname || 'localhost'}:9001`
+    : `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/mqtt`)
 const HISTORY = 48
 
 export const ZONES = registry.zones.map((z) => ({

@@ -11,7 +11,7 @@ IoT Core comes later (see the end of this page).
 | Region | Europe (Ireland), `eu-west-1` |
 | Server | `smartcity-accra`, `m7i-flex.large` (2 vCPU, 8 GB, free-plan eligible), Ubuntu 24.04, 30 GB disk |
 | Address | Elastic IP `108.128.217.160`, which stays the same when the server is stopped and started |
-| Web app | **https://108-128-217-160.sslip.io** (HTTPS, standard port, production build). Also http://ec2-108-128-217-160.eu-west-1.compute.amazonaws.com and, for the old link, port 5173 |
+| Web app | **http://ec2-108-128-217-160.eu-west-1.compute.amazonaws.com** (standard port, production build) and **https://108-128-217-160.sslip.io** (HTTPS). Some school and office firewalls (e.g. FortiGuard "Dynamic DNS" category) block sslip.io, so share the EC2 address with people on those networks. The old :5173 link still works |
 | Firewall | `smartcity-accra-sg`: 80 and 443 (web), plus 5173 and 9001 for the old link, open to everyone. SSH (22) only from one address. 5432 (database) and 1883 (MQTT) closed |
 | Secrets | Database password and login secret are generated on the server at first boot (`docker-compose.override.yml`). They are never in git |
 
