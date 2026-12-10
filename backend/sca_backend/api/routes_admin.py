@@ -8,39 +8,12 @@ from pydantic import BaseModel, Field
 
 from .. import workflow as wf
 from ..db import connection
-from .auth import User, check_password, current_user, issue_token, require
+from .. import accounts
+from .auth import User, require
 from .common import iso, rt
 from .errors import ApiError
 
 router = APIRouter(tags=["admin"])
-
-
-class Login(BaseModel):
-    email: str = Field(max_length=200)
-    password: str = Field(max_length=200)
-
-
-@router.post("/auth/login")
-def login(body: Login, request: Request) -> dict:
-    """Local demo login. On AWS, Cognito handles sign-in (with MFA) and issues the token."""
-    with connection() as conn:
-        u = conn.execute("SELECT * FROM users WHERE lower(email) = lower(%s)", (body.email,)).fetchone()
-    # same error whether the email or the password is wrong, so emails cannot be probed
-    if not u or not check_password(body.password, u["password_hash"]):
-        raise ApiError(401, "unauthorized", "Wrong email or password.")
-    if u["status"] != "active":
-        raise ApiError(401, "unauthorized", "This account is not active.")
-    user = User(u["user_id"], u["name"], u["role"], u["zone_id"])
-    return {"token": issue_token(user), "user": _me(user)}
-
-
-def _me(u: User) -> dict:
-    return {"id": u.user_id, "name": u.name, "role": u.role, "zoneId": u.zone_id}
-
-
-@router.get("/me")
-def me(user: User = Depends(current_user)) -> dict:
-    return _me(user)
 
 
 @router.get("/clock")
@@ -58,9 +31,10 @@ def health() -> dict:
 
 
 def user_json(u: dict) -> dict:
+    locked = u.get("locked_until") is not None and u["locked_until"] > accounts.now()
     return {"id": u["user_id"], "name": u["name"], "email": u["email"], "role": u["role"],
             "zone": u["zone_id"] or "all", "status": u["status"], "mfa": u["mfa"],
-            "lastActiveAt": iso(u["last_active_at"])}
+            "lastActiveAt": iso(u["last_active_at"]), "locked": locked}
 
 
 @router.get("/users")
@@ -97,6 +71,7 @@ def invite(body: Invite, request: Request, admin: User = Depends(require("admin"
         except Exception as e:
             raise ApiError(409, "conflict", "That email is already in use.") from e
         wf.audit(conn, now, uid, admin.user_id, admin.role, "invited", {"role": body.role, "zone": body.zone})
+        accounts.email_invite(conn, row)  # link to choose a password (simulated email)
     return user_json(row)
 
 
@@ -116,6 +91,37 @@ def update_user(uid: str, body: UserUpdate, request: Request, admin: User = Depe
         wf.audit(conn, now, uid, admin.user_id, admin.role, body.status)
     rt(request).forget_user(uid)
     return user_json(row)
+
+
+@router.post("/users/{uid}/reset-password")
+def admin_reset_password(uid: str, request: Request, admin: User = Depends(require("admin"))) -> dict:
+    """Email the person a one-time link to choose a new password (the admin never sees or sets it).
+    Also unlocks the account if too many failed sign-ins locked it."""
+    now = rt(request).now()
+    with connection() as conn, conn.transaction():
+        u = conn.execute("SELECT * FROM users WHERE user_id = %s", (uid,)).fetchone()
+        if not u:
+            raise ApiError(404, "not_found", "No such user.")
+        if u["status"] == "suspended":
+            raise ApiError(409, "conflict", "Reactivate the account first.")
+        if accounts.is_demo(u["email"]) and accounts.demo_accounts_protected():
+            raise ApiError(409, "conflict", "Shared demo accounts keep their password (demo1234). Invite a new user to try this.")
+        conn.execute("UPDATE users SET failed_logins = 0, locked_until = NULL WHERE user_id = %s", (uid,))
+        if u["status"] == "invited":
+            accounts.email_invite(conn, u)
+        else:
+            accounts.email_reset(conn, u, by_admin=True)
+        wf.audit(conn, now, uid, admin.user_id, admin.role, "password reset sent")
+    return {"sent": True, "to": u["email"]}
+
+
+@router.get("/outbox")
+def outbox(admin: User = Depends(require("admin"))) -> list[dict]:
+    """SIMULATED email: what the platform would have sent (newest first)."""
+    with connection() as conn:
+        rows = conn.execute("SELECT * FROM email_outbox ORDER BY id DESC LIMIT 50").fetchall()
+    return [{"id": r["id"], "to": r["to_email"], "subject": r["subject"], "body": r["body"], "link": r["link"],
+             "sentAt": iso(r["created_at"])} for r in rows]
 
 
 class SensorUpdate(BaseModel):

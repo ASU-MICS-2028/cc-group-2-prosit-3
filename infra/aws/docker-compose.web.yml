@@ -1,0 +1,23 @@
+# Production web entry point for the AWS server (adds to docker-compose.yml).
+#   docker compose -f docker-compose.yml -f docker-compose.override.yml -f infra/aws/docker-compose.web.yml up -d --build web
+services:
+  web:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    image: smartcity-accra/web
+    environment:
+      SITE_HOST: ${SITE_HOST}
+      EC2_HOST: ${EC2_HOST}
+    ports: ["80:80", "443:443"]
+    volumes:
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      api: {condition: service_started}
+      mqtt: {condition: service_started}
+    restart: unless-stopped
+
+volumes:
+  caddy-data:
+  caddy-config:

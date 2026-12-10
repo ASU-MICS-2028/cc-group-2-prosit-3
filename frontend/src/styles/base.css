@@ -112,3 +112,111 @@ button:focus-visible {
   font-family: var(--font-sans);
   background: var(--canvas);
 }
+
+/* ---------- Forms (sign-in, profile, admin) ---------- */
+.form {
+  display: grid;
+  gap: var(--s4);
+}
+.form-head {
+  display: grid;
+  gap: var(--s1);
+  margin-bottom: var(--s2);
+}
+.form-head h2 {
+  font-size: 26px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+.form-head p {
+  color: var(--ink-muted);
+}
+.fld {
+  display: grid;
+  gap: 6px;
+}
+.fld > label {
+  font-weight: 500;
+}
+.fld input,
+.fld select {
+  font: inherit;
+  font-size: 16px;
+  padding: 12px 14px;
+  border: 1px solid #c9c9c4;
+  border-radius: var(--r-card);
+  background: var(--surface);
+  width: 100%;
+}
+.fld input:focus,
+.fld select:focus {
+  outline: 2px solid var(--ink);
+  outline-offset: 1px;
+}
+.fld input:read-only {
+  background: var(--canvas);
+  color: var(--ink-muted);
+}
+.fld .help {
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+.check {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+}
+.check input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--ink);
+}
+.btn-primary,
+.btn-ghost {
+  font: inherit;
+  font-weight: 500;
+  border-radius: var(--r-pill);
+  padding: 13px 20px;
+  border: 1px solid var(--ink);
+  min-height: 46px;
+}
+.btn-primary {
+  background: var(--ink);
+  color: var(--surface);
+}
+.btn-primary[aria-busy='true'] {
+  opacity: 0.7;
+  cursor: progress;
+}
+.btn-ghost {
+  background: transparent;
+  color: var(--ink);
+  border-color: var(--line);
+}
+.btn-ghost:hover {
+  border-color: var(--ink);
+}
+.text-link {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.alert {
+  border-radius: var(--r-card);
+  padding: var(--s3) var(--s4);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.alert.error {
+  background: var(--danger-tint);
+  color: #8a2a17;
+}
+.alert.ok {
+  background: var(--safe-tint);
+  color: #1d6a3a;
+}
+.alert.info {
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--ink);
+}

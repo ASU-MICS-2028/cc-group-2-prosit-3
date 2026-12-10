@@ -18,7 +18,7 @@ from ..clock import Clock
 from ..config import get_settings
 from ..db import close_pool, connection, init_pool
 from ..sms import sender_from_env
-from . import errors, routes_admin, routes_data, routes_field, routes_open, routes_workflow
+from . import errors, routes_account, routes_admin, routes_data, routes_field, routes_open, routes_workflow
 from .commands import CommandPublisher
 
 log = logging.getLogger(__name__)
@@ -32,7 +32,7 @@ class Runtime:
         self.sms = sender_from_env()
         self.publisher = publisher
         self._clock_checked = 0.0
-        self._status_cache: dict[str, tuple[float, str]] = {}
+        self._status_cache: dict[str, tuple[float, tuple[str, int]]] = {}
         self._lock = threading.Lock()
 
     def now(self) -> datetime:
@@ -45,17 +45,21 @@ class Runtime:
                 self.clock.load_from_db(row["ts"], row["speed"], row["updated_at"])
         return self.clock.now()
 
-    def user_status(self, user_id: str) -> str:
+    def user_state(self, user_id: str) -> tuple[str, int]:
+        """(status, token version) of an account, cached for 5 s. forget_user() drops the cache."""
         with self._lock:
             hit = self._status_cache.get(user_id)
             if hit and time.monotonic() - hit[0] < 5:
                 return hit[1]
         with connection() as conn:
-            row = conn.execute("SELECT status FROM users WHERE user_id = %s", (user_id,)).fetchone()
-        status = row["status"] if row else "missing"
+            row = conn.execute("SELECT status, token_version FROM users WHERE user_id = %s", (user_id,)).fetchone()
+        state = (row["status"], row["token_version"]) if row else ("missing", -1)
         with self._lock:
-            self._status_cache[user_id] = (time.monotonic(), status)
-        return status
+            self._status_cache[user_id] = (time.monotonic(), state)
+        return state
+
+    def user_status(self, user_id: str) -> str:
+        return self.user_state(user_id)[0]
 
     def forget_user(self, user_id: str) -> None:
         with self._lock:
@@ -82,11 +86,12 @@ def create_app(publish_commands: bool = True) -> FastAPI:
     publisher = CommandPublisher(s) if publish_commands else None
     app.state.rt = Runtime(Clock(s.clock), publisher)
     app.state.user_status = app.state.rt.user_status
+    app.state.user_state = app.state.rt.user_state
     app.add_middleware(
         CORSMiddleware, allow_origins=[o.strip() for o in s.cors_origins.split(",")],
         allow_methods=["*"], allow_headers=["*"],
     )
     errors.install(app)
-    for module in (routes_data, routes_workflow, routes_field, routes_admin, routes_open):
+    for module in (routes_data, routes_workflow, routes_field, routes_admin, routes_account, routes_open):
         app.include_router(module.router, prefix="/api/v1")
     return app

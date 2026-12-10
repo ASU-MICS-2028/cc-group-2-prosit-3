@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { Role, ZoneId } from './types'
 import { SENSORS, isLowBattery, isOffline, suggestionsAt } from './data/mock'
 import AppHeader from './components/AppHeader.vue'
@@ -18,7 +18,12 @@ import AdminView from './components/admin/AdminView.vue'
 import LiveView from './live/LiveView.vue'
 import OpenDataView from './components/open/OpenDataView.vue'
 import { isDecided, nadmoAlerts } from './stores/approvals'
-import { SNAPSHOT, backend, onRefresh, platformHour, startBackend } from './data/backend'
+import { SNAPSHOT, backend, onRefresh, platformHour, refreshNow, startBackend } from './data/backend'
+import LoginView from './components/auth/LoginView.vue'
+import ForgotView from './components/auth/ForgotView.vue'
+import ResetView from './components/auth/ResetView.vue'
+import ProfileView from './components/account/ProfileView.vue'
+import { HOME, session, type StaffRole } from './stores/session'
 
 startBackend()
 
@@ -69,16 +74,58 @@ const onHash = () => {
 onMounted(() => window.addEventListener('hashchange', onHash))
 onBeforeUnmount(() => window.removeEventListener('hashchange', onHash))
 
+/* ---------- Pages and who may see them ----------
+ * Public (no sign-in): sign-in, forgot and reset password, open data, live simulation, citizen app.
+ * Staff pages need a sign-in, and each person only sees their own role's pages (the API enforces
+ * the same rules; this just sends people to the right place).
+ */
+const path = computed(() => hash.value.replace(/^#/, '').split('?')[0] || '/')
+const query = computed(() => new URLSearchParams(hash.value.split('?')[1] ?? ''))
+const page = computed(() => {
+  const p = path.value
+  if (p === '/login') return 'login'
+  if (p === '/forgot') return 'forgot'
+  if (p === '/reset') return 'reset'
+  if (p.startsWith('/live')) return 'live'
+  if (p.startsWith('/open')) return 'open'
+  if (p.startsWith('/citizen')) return 'citizen'
+  if (p.startsWith('/profile')) return 'profile'
+  return 'staff'
+})
+const isPublic = computed(() => ['login', 'forgot', 'reset', 'live', 'open', 'citizen'].includes(page.value))
+
 const role = computed<Role>(() => {
+  if (page.value === 'citizen') return 'citizen'
+  if (page.value === 'profile') return session.user?.role ?? 'ama'
   if (hash.value.startsWith('#/nadmo')) return 'nadmo'
   if (hash.value.startsWith('#/collector')) return 'collector'
-  if (hash.value.startsWith('#/citizen')) return 'citizen'
   if (hash.value.startsWith('#/admin')) return 'admin'
   return 'ama'
 })
+
+function guard() {
+  if (SNAPSHOT) return // the recorded demo has no server to sign in to: every page is open
+  const u = session.user
+  if (!u) {
+    if (!isPublic.value) location.replace(`#/login?next=${encodeURIComponent(hash.value || '#/')}`)
+    return
+  }
+  if (page.value === 'login') location.replace(HOME[u.role])
+  else if (page.value === 'staff' && role.value !== u.role) location.replace(HOME[u.role as StaffRole])
+}
+watch([hash, () => session.user?.id], guard, { immediate: true })
+
+// Someone else signed in (or out): drop the last person's data and fetch theirs.
+watch(() => session.user?.id, (now, before) => {
+  if (now === before) return
+  backend.ready = false
+  backend.suggestions = []
+  void refreshNow()
+})
+
 const reviewId = computed(() => hash.value.match(/^#\/review\/(.+)$/)?.[1])
-const isLive = computed(() => hash.value.startsWith('#/live'))
-const isOpen = computed(() => hash.value.startsWith('#/open'))
+const isLive = computed(() => page.value === 'live')
+const isOpen = computed(() => page.value === 'open')
 
 /* ---------- AMA and NADMO data ---------- */
 const zone = ref<ZoneId>('makola')
@@ -100,12 +147,17 @@ const bellCount = computed(() => {
     Recorded snapshot of the running system ({{ backend.now?.toISOString().slice(0, 10) }} storm, {{ backend.now?.toISOString().slice(11, 16) }}).
     Clicks work in this browser only.
   </p>
-  <LiveView v-if="isLive" />
+  <LoginView v-if="page === 'login'" :next="query.get('next') ?? undefined" />
+  <ForgotView v-else-if="page === 'forgot'" />
+  <ResetView v-else-if="page === 'reset'" :token="query.get('token') ?? ''" />
+  <LiveView v-else-if="isLive" />
   <OpenDataView v-else-if="isOpen" />
+  <!-- staff pages wait for the sign-in check (the guard above sends signed-out visitors to sign in) -->
+  <template v-else-if="!isPublic && !session.user && !SNAPSHOT" />
 
   <!-- Phone apps: collector and citizen -->
   <PhoneShell
-    v-else-if="role === 'collector'"
+    v-else-if="role === 'collector' && page !== 'profile'"
     role="collector"
     caption="Waste collector app (phone). Shows bins in their own zone only."
   >
@@ -120,17 +172,19 @@ const bellCount = computed(() => {
   </PhoneShell>
 
   <!-- Desktop: AMA dashboard, review screen, NADMO view -->
-  <div v-else class="app" :class="{ 'is-review': reviewId || role === 'admin' }">
+  <div v-else class="app" :class="{ 'is-review': reviewId || role === 'admin' || page === 'profile' }">
     <AppHeader
       class="area-header"
-      :role="role"
+      :page="page === 'profile' ? 'profile' : reviewId ? 'review' : 'home'"
       :live="live"
       :hour="hour"
       :minutes-since-sync="minutesSinceSync"
       :pending-count="bellCount"
     />
 
-    <AdminView v-if="role === 'admin'" class="area-review" :hour="hour" />
+    <ProfileView v-if="page === 'profile'" class="area-review" :tab="path.startsWith('/profile/security') ? 'security' : 'details'" />
+
+    <AdminView v-else-if="role === 'admin'" class="area-review" :hour="hour" />
 
     <template v-else-if="reviewId">
       <ReviewScreen

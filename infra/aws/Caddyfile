@@ -1,0 +1,42 @@
+# SmartCity Accra on AWS: one public entry point on the standard web ports.
+#   SITE_HOST  e.g. 108-128-217-160.sslip.io  -> HTTPS with a free Let's Encrypt certificate
+#   EC2_HOST   e.g. ec2-…compute.amazonaws.com -> plain HTTP (Let's Encrypt does not issue for EC2 names)
+
+# RSA certificate chaining to ISRG Root X1, which almost every device trusts. The default ECDSA
+# chain ends at ISRG Root X2, whose cross-signature by X1 expired in 2025, so devices without X2
+# in their trust store reject it (ERR_CERT_AUTHORITY_INVALID).
+{
+	key_type rsa2048
+	cert_issuer acme {
+		preferred_chains {
+			root_common_name "ISRG Root X1"
+		}
+	}
+}
+{$SITE_HOST}, http://{$EC2_HOST} {
+	encode zstd gzip
+
+	handle /api/* {
+		reverse_proxy api:8000
+	}
+	# browser live view: MQTT over WebSocket to Mosquitto
+	handle /mqtt* {
+		reverse_proxy mqtt:9001
+	}
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+		@assets path /assets/*
+		header @assets Cache-Control "public, max-age=31536000, immutable"
+		# the page itself is always re-checked, so people get a new version as soon as it is deployed
+		@page not path /assets/*
+		header @page Cache-Control "no-cache"
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+	}
+}
