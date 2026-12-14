@@ -1,0 +1,42 @@
+# Mosquitto on the server, managed mode: devices connect to AWS IoT Core, and this
+# broker bridges their messages in, so the ingest service and the browser live view
+# work unchanged. Commands to the field go out the other way.
+# deploy.sh writes mosquitto-managed.conf from this file (IOT_ENDPOINT filled in).
+
+listener 1883
+protocol mqtt
+allow_anonymous true
+
+listener 9001
+protocol websockets
+
+persistence true
+persistence_location /mosquitto/data/
+max_queued_messages 100000
+log_dest stdout
+log_type warning
+log_type error
+log_type notice
+
+connection aws-iot
+address ${IOT_ENDPOINT}:8883
+bridge_protocol_version mqttv311
+bridge_insecure false
+bridge_cafile /mosquitto/certs/AmazonRootCA1.pem
+bridge_certfile /mosquitto/certs/sca-bridge.cert.pem
+bridge_keyfile /mosquitto/certs/sca-bridge.private.key
+clientid sca-bridge
+cleansession false
+start_type automatic
+try_private false
+# IoT Core refuses $SYS topics, which bridge notifications use
+notifications false
+
+# in: what devices send (pattern, direction, qos, local prefix, remote prefix)
+topic +/+/+/reading in 1 sca/v1/ sca/v1/
+topic +/+/+/status in 1 sca/v1/ sca/v1/
+topic gateway/+/status in 1 sca/v1/ sca/v1/
+topic sim/clock in 1 sca/v1/ sca/v1/
+# out: platform -> field
+topic cmd/# out 1 sca/v1/ sca/v1/
+topic sim/control out 1 sca/v1/ sca/v1/

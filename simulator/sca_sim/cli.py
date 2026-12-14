@@ -68,6 +68,15 @@ def cmd_run(a: argparse.Namespace) -> None:
     reg = load_registry(a.registry)
     day = date.fromisoformat(a.date) if a.date else datetime.now(timezone.utc).date()
     tls = TlsConfig(a.tls_ca, a.tls_cert, a.tls_key) if a.tls_ca else None
+    cert_dir = getattr(a, "tls_cert_dir", None)
+
+    def tls_for(name: str) -> TlsConfig | None:
+        """AWS IoT Core: each gateway uses its own certificate (infra/aws/managed/provision_iot.py)."""
+        if cert_dir and a.tls_ca:
+            return TlsConfig(a.tls_ca, f"{cert_dir}/{name}.cert.pem", f"{cert_dir}/{name}.private.key")
+        return tls
+
+    control_id = "sca-sim-control" if cert_dir else f"sim-control-{random.randint(1000, 9999)}"
     commands: queue.Queue[tuple[str, dict]] = queue.Queue()
     sim_now = {"t": _utc_midnight(day)}
 
@@ -85,13 +94,13 @@ def cmd_run(a: argparse.Namespace) -> None:
                 commands.put(("control", msg))
 
     control = MqttUplink(
-        f"sim-control-{random.randint(1000, 9999)}", a.mqtt_host, a.mqtt_port, tls,
+        control_id, a.mqtt_host, a.mqtt_port, tls_for(control_id),
         on_message=on_command, subscribe=[COMMAND_TOPIC_FILTER, SIM_CONTROL_TOPIC],
     )
     outages = _parse_outages(a.outage or [], day)
     uplinks: dict[str, Uplink] = {}
     for gid in reg.gateways:
-        inner = MqttUplink(gid, a.mqtt_host, a.mqtt_port, tls,
+        inner = MqttUplink(gid, a.mqtt_host, a.mqtt_port, tls_for(gid),
                            will_topic=f"sca/v1/gateway/{gid}/status",
                            will_payload=encode({"v": 1, "gatewayId": gid, "online": False, "simulated": True}))
         uplinks[gid] = OutageUplink(inner, outages.get(gid, []), lambda: sim_now["t"])
@@ -410,6 +419,8 @@ def main(argv: list[str] | None = None) -> None:
         sp.add_argument("--tls-ca", help="CA file (AWS IoT: AmazonRootCA1.pem)")
         sp.add_argument("--tls-cert", help="device certificate")
         sp.add_argument("--tls-key", help="device private key")
+        sp.add_argument("--tls-cert-dir", help="folder of per-device <id>.cert.pem and <id>.private.key "
+                                               "(AWS IoT Core; used instead of --tls-cert/--tls-key)")
 
     r = sub.add_parser("run", help="stream live readings over MQTT")
     r.add_argument("--scenario", choices=list(SCENARIOS), default="storm-day")

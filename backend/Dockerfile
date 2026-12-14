@@ -7,7 +7,7 @@ WORKDIR /app
 
 COPY backend/pyproject.toml backend/
 COPY backend/sca_backend backend/sca_backend
-RUN pip install ./backend
+RUN pip install "./backend[aws]"
 
 COPY shared shared
 
