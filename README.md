@@ -183,7 +183,7 @@ On AWS, Amazon Cognito would replace the local sign-in (and add MFA); the screen
 **To do**
 - [ ] Demo script and backup screen recording
 - [ ] Report: where each PROSIT deliverable is met
-- [ ] Community engagement and sustainability plan (who pays, who maintains, how residents sign up)
+- [x] Community engagement and sustainability plan: [docs/sustainability.md](docs/sustainability.md) (draft for Isaac)
 - [x] Deploy to AWS: demo server on EC2 ([docs/deploy-aws.md](docs/deploy-aws.md))
 - [ ] Move to managed AWS services (RDS, IoT Core, S3 + CloudFront, Cognito)
 - [ ] Real SMS to test numbers
