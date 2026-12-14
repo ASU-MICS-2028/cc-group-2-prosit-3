@@ -113,7 +113,7 @@ Then open http://localhost:5173 and pick a demo account on the sign-in page (pas
 | `#/` | AMA dashboard: map, flood risk (ML), suggestions waiting for approval |
 | `#/review/<id>` | Review screen for one suggestion |
 | `#/nadmo`, `#/collector`, `#/citizen`, `#/admin` | The other roles |
-| `#/live` | Live simulation, with buttons to start rain or cut a zone's internet |
+| `#/live` | Live simulation. Under each zone's map: weather (natural, dry, rain, downpour), bin use (normal, heavy, empty all) and internet (online, cut). A short alarm sounds when something reaches "Act now" (can be muted) |
 | `#/open` | Open data portal and SDG 11 indicators |
 
 Other commands (`make help` lists them all):

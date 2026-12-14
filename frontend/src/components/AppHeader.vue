@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SoundToggle from './SoundToggle.vue'
 import { computed } from 'vue'
 import { Bell, RefreshCw, History } from 'lucide'
 import { iconSvg } from '../lib/icon'
@@ -62,6 +63,7 @@ const freshness = computed(() => {
           <span v-html="iconSvg(live ? RefreshCw : History, 14)" />
           {{ freshness.text }}
         </span>
+        <SoundToggle v-if="role === 'ama' || role === 'nadmo'" />
         <button class="bell" :aria-label="`${pendingCount} ${info.bell}`">
           <span v-html="iconSvg(Bell, 18)" />
           <span v-if="pendingCount" class="badge">{{ pendingCount }}</span>

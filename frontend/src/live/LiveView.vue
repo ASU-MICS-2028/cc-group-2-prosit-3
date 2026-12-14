@@ -4,7 +4,7 @@
  * MQTT broker, plus buttons that steer the simulation during a demo.
  */
 import { computed, onMounted } from 'vue'
-import { CloudRain, CloudLightning, Wifi, WifiOff } from 'lucide'
+import { Pause, Play, Wifi, WifiOff } from 'lucide'
 import { iconSvg } from '../lib/icon'
 import { STATUS_HEX } from '../lib/status'
 import DayStrip from './DayStrip.vue'
@@ -12,6 +12,8 @@ import EventFeed from './EventFeed.vue'
 import LiveMap from './LiveMap.vue'
 import NetworkDiagram from './NetworkDiagram.vue'
 import ZoneDetail from './ZoneDetail.vue'
+import ZoneControls from './ZoneControls.vue'
+import SoundToggle from '../components/SoundToggle.vue'
 import { LEVEL_WORD, ZONES, connect, controls, hhmm, level, limitsFor, live } from './liveStore'
 import { SNAPSHOT } from '../data/backend'
 import { basemap } from '../lib/basemap'
@@ -21,7 +23,6 @@ import { homeHref, homeLabel } from '../lib/nav'
 onMounted(connect)
 
 const speeds = [30, 60, 120, 300]
-const makolaCut = computed(() => live.gateways['GW-MK-01']?.cloudLink === false)
 
 const dateLabel = computed(() => {
   if (!live.clock) return 'Waiting for the simulator'
@@ -49,7 +50,7 @@ const zoneName = (id: string) => ZONES.find((z) => z.id === id)?.name ?? id
       </div>
 
       <div class="clock">
-        <span class="time mono">{{ hhmm(live.clock) }}</span>
+        <span class="time mono">{{ hhmm(live.clock) }}<em v-if="live.paused" class="paused-tag">Paused</em></span>
         <span class="label">{{ dateLabel }}<template v-if="live.scenario"> · {{ live.scenario }}</template></span>
       </div>
 
@@ -71,14 +72,15 @@ const zoneName = (id: string) => ZONES.find((z) => z.id === id)?.name ?? id
 
     <nav class="panel bar" aria-label="Demo controls">
       <div class="group">
-        <span class="label">Weather</span>
-        <button :disabled="SNAPSHOT" @click="controls.rain(null)"><span v-html="iconSvg(CloudRain, 15)" />Rain on both zones</button>
-        <button :disabled="SNAPSHOT" @click="controls.rain('makola', 40, 3)"><span v-html="iconSvg(CloudLightning, 15)" />Downpour over Makola</button>
-      </div>
-      <div class="group">
-        <span class="label">Network</span>
-        <button v-if="!makolaCut" :disabled="SNAPSHOT" @click="controls.outage('GW-MK-01', 40)"><span v-html="iconSvg(WifiOff, 15)" />Cut Makola's internet</button>
-        <button v-else class="on" @click="controls.restore('GW-MK-01')"><span v-html="iconSvg(Wifi, 15)" />Reconnect Makola</button>
+        <button
+          class="play"
+          :class="{ paused: live.paused }"
+          :disabled="SNAPSHOT"
+          :title="live.paused ? 'Start the simulation again' : 'Freeze time: rain, drains and bins stop changing'"
+          @click="live.paused ? controls.resume() : controls.pause()"
+        >
+          <span v-html="iconSvg(live.paused ? Play : Pause, 15)" />{{ live.paused ? 'Resume' : 'Pause' }}
+        </button>
       </div>
       <div class="group">
         <span class="label">Speed</span>
@@ -93,13 +95,17 @@ const zoneName = (id: string) => ZONES.find((z) => z.id === id)?.name ?? id
           <button :aria-pressed="basemap === 'satellite'" @click="basemap = 'satellite'">Satellite</button>
         </div>
       </div>
-      <span v-if="SNAPSHOT" class="hint">Playback of a recorded run. Weather and network buttons work when the system runs locally (make up).</span>
-      <span v-else class="hint">Click a bin or drain on a map to empty or de-silt it.</span>
+      <span v-if="SNAPSHOT" class="hint">Playback of a recorded run. The zone controls work when the system runs locally (make up).</span>
+      <span v-else class="hint">Change the weather, bins and internet for each zone under its map. Click a bin or drain to empty or de-silt it.</span>
+      <SoundToggle />
     </nav>
 
     <div class="stage">
       <section class="panel map-panel">
-        <LiveMap v-for="(z, i) in ZONES" :key="z.id" :zone="z.id" :legend="i === 0" />
+        <div v-for="(z, i) in ZONES" :key="z.id" class="zone-col">
+          <LiveMap :zone="z.id" :legend="i === 0" />
+          <ZoneControls :zone-id="z.id" :name="z.name" />
+        </div>
       </section>
 
       <aside class="side">
@@ -244,6 +250,28 @@ h2 {
 .group > button:hover {
   border-color: var(--ink);
 }
+.group > button.play {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: #fff;
+  font-weight: 500;
+}
+.group > button.play.paused {
+  background: var(--safe);
+  border-color: var(--safe);
+}
+.paused-tag {
+  margin-left: 10px;
+  font-style: normal;
+  font-size: 13px;
+  font-weight: 600;
+  vertical-align: middle;
+  padding: 3px 10px;
+  border-radius: var(--r-pill);
+  background: var(--watch-tint);
+  color: var(--watch);
+  font-family: var(--font-sans);
+}
 .group > button.on {
   background: var(--danger);
   border-color: var(--danger);
@@ -260,6 +288,14 @@ h2 {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: var(--s2);
+}
+.zone-col {
+  display: grid;
+  grid-template-rows: 1fr auto;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
+  overflow: hidden;
 }
 .hint {
   margin-left: auto;

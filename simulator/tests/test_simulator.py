@@ -204,3 +204,56 @@ def test_faults_are_logged_for_ground_truth(kind):
     dev = Device(REG.sensors["DL-MK-02"], np.random.default_rng(0))
     dev.start_fault(kind, T0, 2 if kind != "spike" else 0, w)
     assert dev.faults_log[-1].kind == kind
+
+
+# ------------------------------------------------------------------ demo controls
+def test_weather_modes_hold_and_release_the_rain():
+    from sca_sim.weather import WithExtraStorms
+
+    day = T0.date()
+    src = WithExtraStorms(StormDayRain(day))
+    t = datetime(2026, 12, 5, 15, 30, tzinfo=timezone.utc)  # inside the scripted storm
+    natural = src.rain("makola", t)
+    src.set_mode("makola", "dry")
+    assert src.rain("makola", t) == 0.0 and src.mode("makola") == "dry"
+    src.set_mode("makola", "downpour")
+    assert src.rain("makola", t) > 30
+    src.set_mode("east-legon", "rain")
+    assert 5 < src.rain("east-legon", t) < 20
+    src.set_mode("makola", "natural")
+    assert src.rain("makola", t) == natural and src.mode("makola") == "natural"
+
+
+def test_heavy_use_fills_bins_faster_in_that_zone_only():
+    def fill_after(boost):
+        w = World(REG, StormDayRain(T0.date()), burning_enabled=False)
+        if boost:
+            w.fill_boost["makola"] = 60.0
+        t = T0
+        for _ in range(60):
+            w.step(t, 1)
+            t += timedelta(minutes=1)
+        return w.true_value("BF-MK-01"), w.true_value("BF-EL-02")
+
+    (mk_normal, el_normal), (mk_heavy, el_heavy) = fill_after(False), fill_after(True)
+    assert mk_heavy > mk_normal + 50
+    assert el_heavy == pytest.approx(el_normal)
+
+
+def test_emptied_bin_reports_its_new_level_on_the_next_tick():
+    from sca_sim.fleet import Fleet
+
+    w = World(REG, StormDayRain(T0.date()), burning_enabled=False)
+    up = {g: MemoryUplink() for g in REG.gateways}
+    fleet = Fleet(REG, w, up, seed=3, random_faults=False)
+    t = T0
+    for _ in range(20):  # let every device take its first reading
+        fleet.step(t, 1)
+        t += timedelta(minutes=1)
+    w.b_fill[w._b_index["BF-MK-01"]] = 100.0
+    fleet.devices["BF-MK-01"].next_sample = t + timedelta(minutes=14)  # next timed reading is far away
+    n = len(up["GW-MK-01"].messages)
+    fleet.empty_bin("BF-MK-01")
+    fleet.step(t, 1)
+    new = [m for topic, m in up["GW-MK-01"].messages[n:] if topic.endswith("BF-MK-01/reading")]
+    assert new and new[-1]["value"] < 10

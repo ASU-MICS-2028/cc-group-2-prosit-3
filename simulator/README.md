@@ -60,11 +60,16 @@ It also publishes its clock (retained) on `sca/v1/sim/clock`, so the backend can
 ## Demo controls (live view buttons)
 
 The dashboard's **Live simulation** page (`#/live`) sends JSON to `sca/v1/sim/control`; the simulator
-reports what it did on `sca/v1/sim/events`. Demo only: a real deployment has no simulator.
+reports what it did on `sca/v1/sim/events`, and the current weather and bin setting per zone in
+`sca/v1/sim/state` (`controls`), so every open page shows the same state. Demo only: a real deployment has no simulator.
 
 | Message | Effect |
 |---|---|
-| `{"action":"rain","zoneId":"makola","peak":40,"hours":3}` | Starts a storm now (`zoneId` null = both zones) |
+| `{"action":"weather","zoneId":"makola","mode":"downpour"}` | Holds a zone's weather: `natural` (the scenario's own), `dry` (no rain), `rain` (about 12 mm/h) or `downpour` (about 40 mm/h) |
+| `{"action":"waste","zoneId":"makola","mode":"heavy"}` | `heavy`: that zone's bins fill 5 times faster; `normal`: back to the usual rate |
+| `{"action":"empty_zone","zoneId":"makola"}` | The collection crew empties every bin in the zone; the bins report their new level at once |
+| `{"action":"rain","zoneId":"makola","peak":40,"hours":3}` | Starts an extra storm now (`zoneId` null = both zones) |
 | `{"action":"outage","gatewayId":"GW-MK-01","minutes":40}` | Cuts that gateway's internet (store-and-forward, local alarms) |
 | `{"action":"restore","gatewayId":"GW-MK-01"}` | Ends the outage now |
+| `{"action":"pause"}` / `{"action":"resume"}` | Freezes time (rain, drains, bins stop changing; buttons still work) / starts it again |
 | `{"action":"speed","speed":120}` | Changes simulation speed (1-600x) |

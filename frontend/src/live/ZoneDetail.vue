@@ -71,7 +71,9 @@ function spark(values: number[], max: number) {
         <span class="mono id">{{ b.id }}</span>
         <span class="bar"><span :style="{ width: `${b.value ?? 0}%`, background: STATUS_HEX[level('bin', b.value)] }" /></span>
         <span class="mono v">{{ b.value === null ? 'no data' : `${Math.round(b.value)}%` }}</span>
-        <button class="act" title="Send a collector (demo)" @click="$emit('empty', b.id)">Empty</button>
+        <button class="act" :class="{ busy: live.pending[b.id] }" :disabled="!!live.pending[b.id]" title="Send a collector (demo)" @click="$emit('empty', b.id)">
+          {{ live.pending[b.id] ? 'Emptying…' : 'Empty' }}
+        </button>
       </li>
     </ul>
 
@@ -246,6 +248,11 @@ figcaption {
 .act:hover {
   border-color: var(--ink);
   color: var(--ink);
+}
+.act.busy {
+  border-color: var(--water);
+  color: var(--water);
+  cursor: progress;
 }
 .airs {
   display: grid;

@@ -38,7 +38,10 @@ from .registry import load_registry
 from .scenarios import SCENARIOS, Scenario, climate
 from .uplink import CsvUplink, MqttUplink, Outage, OutageUplink, TlsConfig, Uplink
 from .forecast import FORECAST_TOPIC, forecast_mm
+from .devices import INTERVAL_MIN
 from .weather import WithExtraStorms
+
+WASTE_BOOST = 60.0  # "heavy use": extra bin fill in %/hour (about 1% per simulated minute)
 
 log = logging.getLogger("sca_sim")
 
@@ -124,6 +127,7 @@ def cmd_run(a: argparse.Namespace) -> None:
 
     log.info("running %s from %s to %s at %sx", a.scenario, iso(start), iso(end), a.speed)
     clock = {"wall0": time.monotonic(), "sim0": t}
+    paused = {"on": False}
     dt = 1
 
     def event(text: str, kind: str = "info", **data: object) -> None:
@@ -142,6 +146,10 @@ def cmd_run(a: argparse.Namespace) -> None:
                 for g, gw in fleet.gateways.items()
             },
             "rain": fleet.world.rain_now,
+            "controls": {
+                z: {"weather": rain.mode(z), "waste": "heavy" if fleet.world.fill_boost.get(z, 0.0) > 0 else "normal"}
+                for z in fleet.world.zone_ids
+            },
         }))
 
     def publish_forecasts() -> None:
@@ -174,6 +182,33 @@ def cmd_run(a: argparse.Namespace) -> None:
             rain.add(t, hours, {z: peak * (1.1 if z == "makola" else 1.0) for z in zones})
             event(f"Storm started over {names}: peak about {peak:.0f} mm/h within {hours * 0.3 * 60:.0f} min", "weather",
                   action="rain", zones=zones)
+        elif action == "weather":
+            mode = str(m.get("mode", "natural"))
+            labels = {"natural": "back to the day's own weather", "dry": "dry: the rain stops",
+                      "rain": "steady rain (about 12 mm/h)", "downpour": "downpour (about 40 mm/h)"}
+            if mode not in labels:
+                return
+            for z in zones:
+                rain.set_mode(z, mode)
+            event(f"{names}: {labels[mode]}", "weather", action="weather", zones=zones, mode=mode)
+        elif action == "waste":
+            mode = str(m.get("mode", "normal"))
+            for z in zones:
+                if mode == "heavy":
+                    fleet.world.fill_boost[z] = WASTE_BOOST
+                else:
+                    fleet.world.fill_boost.pop(z, None)
+                for dev in fleet.devices.values():  # report every 5 min while bins fill fast, so it shows
+                    if dev.sensor.zone_id == z and dev.sensor.type == "bin":
+                        dev.interval_min = 5 if mode == "heavy" else INTERVAL_MIN["bin"]
+                        dev.force_sample = True
+            event(f"{names}: " + ("heavy use, bins fill about 1% every minute" if mode == "heavy" else "bins back to normal use"),
+                  "action", action="waste", zones=zones, mode=mode)
+        elif action == "empty_zone":
+            emptied = [sid for sid in fleet.world.bin_ids if fleet.world.b_zone[fleet.world._b_index[sid]] in zones]
+            for sid in emptied:
+                fleet.empty_bin(sid)
+            event(f"{names}: all {len(emptied)} bins emptied by the collection crew", "action", action="empty_zone", zones=zones)
         elif action in ("outage", "restore"):
             gid = m.get("gatewayId")
             if gid not in uplinks:
@@ -188,6 +223,13 @@ def cmd_run(a: argparse.Namespace) -> None:
             else:
                 up.outages = [o for o in up.outages if o.end <= t]
                 event(f"Internet restored at gateway {gid}", "network", action="restore", gatewayId=gid)
+        elif action in ("pause", "resume"):
+            if (action == "pause") == paused["on"]:
+                return
+            paused["on"] = action == "pause"
+            clock["wall0"], clock["sim0"] = time.monotonic(), t
+            event("Simulation paused: time, rain, drains and bins are frozen" if paused["on"] else "Simulation resumed",
+                  "info", action=action)
         elif action == "speed":
             a.speed = float(min(max(m.get("speed", 60), 1), 600))
             clock["wall0"], clock["sim0"] = time.monotonic(), t
@@ -195,12 +237,27 @@ def cmd_run(a: argparse.Namespace) -> None:
 
     try:
         while t < end:
+            if paused["on"]:
+                # Frozen: nothing changes by itself, but buttons still work (an emptied bin reports at once).
+                acted = False
+                while not commands.empty():
+                    handle(*commands.get())
+                    acted = True
+                if acted and paused["on"]:
+                    fleet.step(t, 0)
+                    publish_state()
+                control.publish(CLOCK_TOPIC, encode({"ts": iso(t), "speed": a.speed, "scenario": a.scenario, "paused": True}),
+                                retain=True)
+                time.sleep(0.25)
+                if paused["on"]:
+                    continue
             sim_now["t"] = t
             sc.fire_events(t)
             while not commands.empty():
                 handle(*commands.get())
             fleet.step(t, dt)
-            control.publish(CLOCK_TOPIC, encode({"ts": iso(t), "speed": a.speed, "scenario": a.scenario}), retain=True)
+            control.publish(CLOCK_TOPIC, encode({"ts": iso(t), "speed": a.speed, "scenario": a.scenario, "paused": False}),
+                            retain=True)
             publish_state()
             if t.minute % 15 == 0:
                 publish_forecasts()

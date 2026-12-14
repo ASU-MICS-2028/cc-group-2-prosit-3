@@ -18,6 +18,11 @@ services:
       mqtt: {condition: service_started}
     restart: unless-stopped
 
+  # On the shared demo server the simulator must keep running: it replays the storm day
+  # (about 12 minutes) and starts again, so the live page's zone controls always respond.
+  simulator:
+    restart: unless-stopped
+
 volumes:
   caddy-data:
   caddy-config:
