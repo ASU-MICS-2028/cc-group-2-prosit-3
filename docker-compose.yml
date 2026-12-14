@@ -73,6 +73,12 @@ services:
       SCA_CLOCK: sim
       SCA_ESCALATE_MINUTES: ${SCA_ESCALATE_MINUTES:-600}
       CORS_ORIGINS: http://localhost:5173,http://localhost:8080
+      # SMS: simulated unless set in .env (never committed). See docs/sms-testing.md.
+      SMS_PROVIDER: ${SMS_PROVIDER:-simulated}
+      SMS_TEST_NUMBERS: ${SMS_TEST_NUMBERS:-}
+      SMS_SENDER_ID: ${SMS_SENDER_ID:-AMA-Alert}
+      ARKESEL_API_KEY: ${ARKESEL_API_KEY:-}
+      ARKESEL_SANDBOX: ${ARKESEL_SANDBOX:-true}
     depends_on:
       init: {condition: service_completed_successfully}
     restart: unless-stopped

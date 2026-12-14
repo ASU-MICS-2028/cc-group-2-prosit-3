@@ -20,7 +20,8 @@ sca_backend/
     routes_open.py      citizen zone status, open data portal (hourly, delayed 1 h, CSV)
   workflow.py      the approval state machine (suggested → in-review → sent / rejected / expired)
   rules.py         thresholds, status colours, sensor health, alert templates (en/tw/ga), SMS parts
-  sms.py           simulated SMS by default; Arkesel to test numbers when ARKESEL_API_KEY is set
+  sms.py           simulated SMS by default; Arkesel or Amazon SNS to test numbers only (docs/sms-testing.md)
+  uptime.py        sensor uptime against the 99.5% target (`sca-backend uptime`)
   clock.py         "now" = simulator clock in the demo, wall clock otherwise
   db.py            connection pool, migrations, seeding from shared/registry.json
   cli.py           sca-backend init | ingest | load | api | stress-setup | metrics
