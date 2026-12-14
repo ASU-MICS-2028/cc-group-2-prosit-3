@@ -73,11 +73,13 @@ class Fleet:
 
     def empty_bin(self, sensor_id: str) -> None:
         self.world.empty_bin(sensor_id)
+        self.devices[sensor_id].force_sample = True  # the new level shows at once, not at the next timed reading
         if self.on_world_change:
             self.on_world_change("emptied", sensor_id)
 
     def clean_drain(self, sensor_id: str) -> None:
         self.world.clean_drain(sensor_id)
+        self.devices[sensor_id].force_sample = True
         if self.on_world_change:
             self.on_world_change("cleaned", sensor_id)
 

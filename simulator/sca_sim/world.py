@@ -126,6 +126,7 @@ class World:
         self.b_rate = np.array([s.sim["peakRate"] for s in bins], float)  # %/h at full activity
         self.b_fill = np.array([s.sim["startFill"] for s in bins], float)  # may exceed 100
         self.b_daily = np.ones(len(bins))  # day-to-day randomness in use
+        self.fill_boost: dict[str, float] = {}  # demo control: zone -> how many times faster bins fill
         self._day = None
 
         # --- air
@@ -160,7 +161,8 @@ class World:
 
         # Bins fill with use. Above 100% the extra is litter on the street.
         activity = np.array([bin_activity(z, t) for z in self.b_zone])
-        self.b_fill += self.b_rate * activity * self.b_daily * dt_h
+        boost = np.array([self.fill_boost.get(z, 1.0) for z in self.b_zone])
+        self.b_fill += self.b_rate * activity * self.b_daily * boost * dt_h
         overflow = np.clip(self.b_fill - 100.0, 0, None)
 
         # Litter blocks drains: slow silting + street litter, washed in faster by rain.

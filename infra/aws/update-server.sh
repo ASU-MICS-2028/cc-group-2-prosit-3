@@ -11,9 +11,9 @@ MY=$(curl -s https://checkip.amazonaws.com)
 aws ec2 authorize-security-group-ingress --group-id "$SG" --protocol tcp --port 22 --cidr "$MY/32" >/dev/null
 trap 'aws ec2 revoke-security-group-ingress --group-id "$SG" --protocol tcp --port 22 --cidr "$MY/32" >/dev/null && echo "SSH closed again"' EXIT
 if [ "$1" = --storm ]; then
-  CMD='cd ~/app && docker compose up -d --force-recreate simulator'
+  CMD='cd ~/app && docker compose -f docker-compose.yml -f docker-compose.override.yml -f infra/aws/docker-compose.web.yml up -d --force-recreate simulator'
 else
   BR=${1:-main}
-  CMD="cd ~/app && git fetch -q origin $BR && git checkout -q $BR && git reset -q --hard origin/$BR && git log --oneline -1 && docker compose up -d --build"
+  CMD="cd ~/app && git fetch -q origin $BR && git checkout -q -B $BR origin/$BR && git log --oneline -1 && docker compose up -d --build && docker compose -f docker-compose.yml -f docker-compose.override.yml -f infra/aws/docker-compose.web.yml up -d --build web simulator"
 fi
 ssh -i smartcity-accra-key.pem -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20 ubuntu@"$EIP" "$CMD; docker compose ps --format '{{.Service}}: {{.State}}'"

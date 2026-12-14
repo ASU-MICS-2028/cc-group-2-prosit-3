@@ -142,15 +142,40 @@ class StormDayRain:
         return round(main + light, 2)
 
 
+WEATHER_MODES = {"dry": 0.0, "rain": 12.0, "downpour": 40.0}  # mm/h held while a mode is set
+
+
 class WithExtraStorms:
-    """Wraps another rain source and adds storms started by hand (the demo's "Make it rain" button)."""
+    """Wraps another rain source and lets the demo steer it.
+
+    * ``add`` starts an extra storm on top of the scenario's own weather (the old buttons).
+    * ``set_mode`` holds a zone's weather: "dry" stops all rain, "rain" and "downpour" keep it
+      raining steadily, and "natural" hands the zone back to the scenario.
+    """
 
     def __init__(self, inner: RainSource):
         self.inner = inner
         self.extra: list[Storm] = []
+        self.modes: dict[str, str] = {}
 
     def add(self, start: datetime, hours: float, zone_peaks: dict[str, float]) -> None:
         self.extra.append(Storm(start, hours, zone_peaks, {}))
 
+    def set_mode(self, zone_id: str, mode: str) -> None:
+        if mode in WEATHER_MODES:
+            self.modes[zone_id] = mode
+        else:
+            self.modes.pop(zone_id, None)
+
+    def mode(self, zone_id: str) -> str:
+        return self.modes.get(zone_id, "natural")
+
     def rain(self, zone_id: str, t: datetime) -> float:
+        held = self.modes.get(zone_id)
+        if held is not None:
+            if held == "dry":
+                return 0.0
+            # a little slow wobble so a held rain still looks alive on the charts
+            wobble = 1.0 + 0.12 * math.sin(t.timestamp() / 600.0 + len(zone_id))
+            return round(WEATHER_MODES[held] * wobble * (1.1 if zone_id == "makola" else 1.0), 2)
         return round(self.inner.rain(zone_id, t) + sum(s.rain(zone_id, t) for s in self.extra), 2)

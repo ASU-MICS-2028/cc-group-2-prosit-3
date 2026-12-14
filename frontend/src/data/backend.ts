@@ -18,6 +18,7 @@ import { reactive } from 'vue'
 import type { Severity, SuggestionKind } from '../types'
 import type { Audience } from './messages'
 import { expire, session } from '../stores/session'
+import { playAlarm } from '../lib/alarm'
 
 /** True in the recorded-demo build (README: VITE_SNAPSHOT=1 npx vite build ...). */
 export const SNAPSHOT = import.meta.env.VITE_SNAPSHOT === '1'
@@ -305,6 +306,17 @@ export async function api<T = unknown>(path: string, opts: ApiOptions = {}): Pro
 let timer: number | undefined
 let syncing: Promise<boolean> | null = null
 
+/* Sound the alarm for a signed-in AMA officer when a new act-now suggestion arrives for review. */
+const seenUrgent = new Set<string>()
+let firstSync = true
+function alarmOnNewUrgent(list: ApiSuggestion[], role: ApiRole) {
+  const urgent = list.filter((s) => s.severity === 'danger' && s.review?.state === 'suggested')
+  const fresh = urgent.filter((s) => !seenUrgent.has(s.id))
+  urgent.forEach((s) => seenUrgent.add(s.id))
+  if (fresh.length && session.user?.role === role && role === 'ama' && !firstSync) playAlarm()
+  firstSync = false
+}
+
 async function sync(): Promise<boolean> {
   // Signed in: the person's own view (a NADMO officer gets flood data only, a collector their zone's bins).
   // Nobody signed in (public screens): the demo AMA feed, see above.
@@ -321,6 +333,7 @@ async function sync(): Promise<boolean> {
     backend.flood = day.flood ?? {}
     backend.floodNow = day.floodNow ?? {}
     backend.suggestions = suggestions
+    alarmOnNewUrgent(suggestions, role)
     backend.lastSync = Date.now()
     backend.error = null
     backend.ready = true

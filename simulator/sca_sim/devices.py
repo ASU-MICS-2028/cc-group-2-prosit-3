@@ -71,6 +71,7 @@ class Device:
     next_sample: datetime | None = None
     next_status: datetime | None = None
     pending_interval: int | None = None  # downlink waiting for the next uplink (LoRaWAN class A)
+    force_sample: bool = False  # measure on the next tick (e.g. right after a bin is emptied)
     fault: FaultEvent | None = None
     stuck_value: float | None = None
     drift: float = 0.0
@@ -129,7 +130,8 @@ class Device:
             jitter = int(self.rng.integers(0, self.interval_min))
             self.next_sample = t + timedelta(minutes=jitter)
             self.next_status = t + timedelta(minutes=int(self.rng.integers(0, STATUS_EVERY_MIN)))
-        if t >= self.next_sample:
+        if t >= self.next_sample or self.force_sample:
+            self.force_sample = False
             out.append(self._measure(t, world))
             if self.pending_interval is not None:
                 self.interval_min, self.pending_interval = self.pending_interval, None

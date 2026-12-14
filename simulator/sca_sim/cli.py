@@ -40,6 +40,8 @@ from .uplink import CsvUplink, MqttUplink, Outage, OutageUplink, TlsConfig, Upli
 from .forecast import FORECAST_TOPIC, forecast_mm
 from .weather import WithExtraStorms
 
+WASTE_BOOST = 5.0  # "heavy use": bins fill this many times faster
+
 log = logging.getLogger("sca_sim")
 
 
@@ -142,6 +144,10 @@ def cmd_run(a: argparse.Namespace) -> None:
                 for g, gw in fleet.gateways.items()
             },
             "rain": fleet.world.rain_now,
+            "controls": {
+                z: {"weather": rain.mode(z), "waste": "heavy" if fleet.world.fill_boost.get(z, 1.0) > 1 else "normal"}
+                for z in fleet.world.zone_ids
+            },
         }))
 
     def publish_forecasts() -> None:
@@ -174,6 +180,29 @@ def cmd_run(a: argparse.Namespace) -> None:
             rain.add(t, hours, {z: peak * (1.1 if z == "makola" else 1.0) for z in zones})
             event(f"Storm started over {names}: peak about {peak:.0f} mm/h within {hours * 0.3 * 60:.0f} min", "weather",
                   action="rain", zones=zones)
+        elif action == "weather":
+            mode = str(m.get("mode", "natural"))
+            labels = {"natural": "back to the day's own weather", "dry": "dry: the rain stops",
+                      "rain": "steady rain (about 12 mm/h)", "downpour": "downpour (about 40 mm/h)"}
+            if mode not in labels:
+                return
+            for z in zones:
+                rain.set_mode(z, mode)
+            event(f"{names}: {labels[mode]}", "weather", action="weather", zones=zones, mode=mode)
+        elif action == "waste":
+            mode = str(m.get("mode", "normal"))
+            for z in zones:
+                if mode == "heavy":
+                    fleet.world.fill_boost[z] = WASTE_BOOST
+                else:
+                    fleet.world.fill_boost.pop(z, None)
+            event(f"{names}: bins now fill " + ("5 times faster (heavy use)" if mode == "heavy" else "at the normal rate"),
+                  "action", action="waste", zones=zones, mode=mode)
+        elif action == "empty_zone":
+            emptied = [sid for sid in fleet.world.bin_ids if fleet.world.b_zone[fleet.world._b_index[sid]] in zones]
+            for sid in emptied:
+                fleet.empty_bin(sid)
+            event(f"{names}: all {len(emptied)} bins emptied by the collection crew", "action", action="empty_zone", zones=zones)
         elif action in ("outage", "restore"):
             gid = m.get("gatewayId")
             if gid not in uplinks:

@@ -7,12 +7,19 @@
  *  - packets to animate on the network diagram.
  * The demo buttons publish commands back to the simulator.
  */
+import { playAlarm } from '../lib/alarm'
 import { SNAPSHOT } from '../data/backend'
 import { reactive } from 'vue'
 import mqtt, { type MqttClient } from 'mqtt'
 import registry from '../../../shared/registry.json'
 
 export type LiveType = 'drain' | 'bin' | 'air' | 'rain'
+export type WeatherMode = 'natural' | 'dry' | 'rain' | 'downpour'
+export type WasteMode = 'normal' | 'heavy'
+export interface ZoneControlState {
+  weather: WeatherMode
+  waste: WasteMode
+}
 export type Level = 'safe' | 'watch' | 'danger' | 'offline'
 
 export interface LiveSensor {
@@ -110,6 +117,10 @@ export const live = reactive({
     ]),
   ) as Record<string, GatewayView>,
   rain: {} as Record<string, number>,
+  /** What the demo controls are set to in each zone, as the simulator reports it (so every viewer sees the same). */
+  zoneControls: Object.fromEntries(registry.zones.map((z) => [z.id, { weather: 'natural', waste: 'normal' }])) as Record<string, ZoneControlState>,
+  /** Bins and drains the person just asked to empty or de-silt, with the time they asked (ms). */
+  pending: {} as Record<string, number>,
   feed: [] as FeedItem[],
   packets: [] as Packet[],
   timeline: Object.fromEntries(registry.zones.map((z) => [z.id, [] as Bucket[]])) as Record<string, Bucket[]>,
@@ -158,6 +169,7 @@ for (const z of registry.zones) {
 
 function addFeed(text: string, kind: FeedItem['kind'], ts = live.clock ?? '') {
   live.feed.unshift({ id: ++seq, ts, text, kind })
+  if (kind === 'danger') playAlarm() // something needs action now
   if (live.feed.length > 80) live.feed.length = 80
 }
 
@@ -206,6 +218,7 @@ function onReading(m: Record<string, unknown>, zoneId: string) {
   const before = level(s.type, s.value)
   s.value = value
   s.ts = ts
+  delete live.pending[s.id] // the sensor has reported again, so an "Emptying…" button can go back to normal
   s.battery = typeof m.battery === 'number' ? m.battery : s.battery
   s.pulse++
   if (value !== null) {
@@ -255,6 +268,11 @@ function onSimState(m: Record<string, unknown>) {
     g.localAlarms = Number(st.localAlarms ?? 0)
   }
   live.rain = (m.rain ?? {}) as Record<string, number>
+  const zc = (m.controls ?? {}) as Record<string, Partial<ZoneControlState>>
+  for (const [z, st] of Object.entries(zc)) {
+    if (!live.zoneControls[z]) continue
+    live.zoneControls[z] = { weather: (st.weather ?? 'natural') as WeatherMode, waste: (st.waste ?? 'normal') as WasteMode }
+  }
 }
 
 function onEvent(m: Record<string, unknown>) {
@@ -338,6 +356,7 @@ export function connect() {
       const cutoff = Date.now() - 60_000
       while (arrivals.length && arrivals[0] < cutoff) arrivals.shift()
       live.perMinute = arrivals.length
+    for (const [id, at] of Object.entries(live.pending)) if (Date.now() - at > 30_000) delete live.pending[id]
     }, 1000)
     return
   }
@@ -353,6 +372,7 @@ export function connect() {
     const cutoff = Date.now() - 60_000
     while (arrivals.length && arrivals[0] < cutoff) arrivals.shift()
     live.perMinute = arrivals.length
+    for (const [id, at] of Object.entries(live.pending)) if (Date.now() - at > 30_000) delete live.pending[id]
   }, 1000)
 }
 
@@ -369,8 +389,28 @@ export const controls = {
   outage: (gatewayId: string, minutes = 40) => send('sca/v1/sim/control', { action: 'outage', gatewayId, minutes }),
   restore: (gatewayId: string) => send('sca/v1/sim/control', { action: 'restore', gatewayId }),
   speed: (speed: number) => (SNAPSHOT ? playbackSpeed(speed) : send('sca/v1/sim/control', { action: 'speed', speed })),
-  emptyBin: (sensorId: string) => send(`sca/v1/cmd/bin/${sensorId}/emptied`, {}),
-  cleanDrain: (sensorId: string) => send(`sca/v1/cmd/drain/${sensorId}/cleaned`, {}),
+  /** Hold a zone's weather: natural (the scenario's own), dry, steady rain or a downpour. */
+  weather: (zoneId: string, mode: WeatherMode) => {
+    live.zoneControls[zoneId] = { ...live.zoneControls[zoneId], weather: mode } // show it at once; the simulator confirms
+    send('sca/v1/sim/control', { action: 'weather', zoneId, mode })
+  },
+  /** Normal use, or heavy use (bins fill 5 times faster). */
+  waste: (zoneId: string, mode: WasteMode) => {
+    live.zoneControls[zoneId] = { ...live.zoneControls[zoneId], waste: mode }
+    send('sca/v1/sim/control', { action: 'waste', zoneId, mode })
+  },
+  emptyBin: (sensorId: string) => {
+    live.pending[sensorId] = Date.now()
+    send(`sca/v1/cmd/bin/${sensorId}/emptied`, {})
+  },
+  cleanDrain: (sensorId: string) => {
+    live.pending[sensorId] = Date.now()
+    send(`sca/v1/cmd/drain/${sensorId}/cleaned`, {})
+  },
+  emptyZone: (zoneId: string) => {
+    for (const s of Object.values(live.sensors)) if (s.zoneId === zoneId && s.type === 'bin') live.pending[s.id] = Date.now()
+    send('sca/v1/sim/control', { action: 'empty_zone', zoneId })
+  },
 }
 
 export function slot(sensorId: string): number {
