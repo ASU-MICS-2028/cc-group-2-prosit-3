@@ -1,0 +1,46 @@
+# Managed AWS mode (docs/aws-managed.md). Add after the other compose files on the server:
+#   docker compose -f docker-compose.yml -f docker-compose.override.yml \
+#     -f infra/aws/docker-compose.web.yml -f infra/aws/managed/docker-compose.managed.yml up -d --build
+# Values come from ~/app/.env (written by deploy.sh, never committed).
+x-rds: &rds
+  DATABASE_URL: ${RDS_DATABASE_URL:?run deploy.sh first}
+
+services:
+  # the local database container is not started: data lives in Amazon RDS
+  db:
+    profiles: ["local-db"]
+
+  init:
+    depends_on: !reset {}
+    environment: *rds
+  ingest:
+    depends_on: !override
+      init: {condition: service_completed_successfully}
+      mqtt: {condition: service_started}
+    environment: *rds
+  ml-worker:
+    environment: *rds
+  api:
+    environment:
+      <<: *rds
+      COGNITO_REGION: ${AWS_REGION:-eu-west-1}
+      COGNITO_USER_POOL_ID: ${COGNITO_USER_POOL_ID:-}
+      COGNITO_CLIENT_ID: ${COGNITO_CLIENT_ID:-}
+      AWS_REGION: ${AWS_REGION:-eu-west-1}
+
+  # Mosquitto bridges AWS IoT Core in (mosquitto-managed.conf, written by deploy.sh)
+  mqtt:
+    volumes:
+      - ./infra/aws/managed/mosquitto-managed.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./certs:/mosquitto/certs:ro
+      - mqtt-data:/mosquitto/data
+
+  # the simulated gateways connect to IoT Core, each with its own certificate
+  simulator:
+    command: ["sca-sim", "run", "--scenario", "storm-day", "--speed", "${SIM_SPEED:-60}",
+              "--from-hour", "${SIM_FROM_HOUR:-12}", "--hours", "${SIM_HOURS:-12}",
+              "--mqtt-host", "${IOT_ENDPOINT:?run deploy.sh first}", "--mqtt-port", "8883",
+              "--tls-ca", "/certs/AmazonRootCA1.pem", "--tls-cert-dir", "/certs"]
+    volumes:
+      - ./data:/data
+      - ./certs:/certs:ro

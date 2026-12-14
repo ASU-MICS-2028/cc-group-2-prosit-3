@@ -9,11 +9,12 @@ dependencies = [
   "fastapi>=0.110",
   "uvicorn[standard]>=0.29",
   "pydantic>=2.6",
-  "pyjwt>=2.8",
+  "pyjwt[crypto]>=2.8",
 ]
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "httpx>=0.27"]
+aws = ["boto3>=1.34"]
 
 [project.scripts]
 sca-backend = "sca_backend.cli:main"

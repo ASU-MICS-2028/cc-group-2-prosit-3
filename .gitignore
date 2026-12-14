@@ -49,3 +49,7 @@ build/
 ml/data/
 
 frontend/dist-snapshot/
+
+# AWS IoT device certificates and generated broker config (infra/aws/managed)
+certs/
+infra/aws/managed/mosquitto-managed.conf

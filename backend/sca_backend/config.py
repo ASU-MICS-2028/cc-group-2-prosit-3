@@ -28,6 +28,10 @@ class Settings:
     batch_wait_ms: int = field(default_factory=lambda: int(_env("INGEST_BATCH_WAIT_MS", "200")))
     # Login tokens (Stage 3). Local only: AWS uses Cognito-signed tokens instead.
     jwt_secret: str = field(default_factory=lambda: _env("JWT_SECRET", "dev-only-secret-change-me-in-production-0123456789"))
+    # Cognito (AWS). When the pool id is set, the API also accepts Cognito ID tokens.
+    cognito_region: str = field(default_factory=lambda: _env("COGNITO_REGION", "eu-west-1"))
+    cognito_user_pool_id: str = field(default_factory=lambda: _env("COGNITO_USER_POOL_ID", ""))
+    cognito_client_id: str = field(default_factory=lambda: _env("COGNITO_CLIENT_ID", ""))
     cors_origins: str = field(default_factory=lambda: _env("CORS_ORIGINS", "http://localhost:5173"))
 
 

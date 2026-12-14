@@ -63,6 +63,9 @@ Elastic IP and delete the security group and key pair.
 
 ## Known limits of this first step
 
+The next step, managed services (RDS, IoT Core, S3 + CloudFront, Cognito, alarms), is ready to run:
+see [aws-managed.md](aws-managed.md).
+
 - The web app is served by Caddy on the same server. Next: S3 + CloudFront with a real domain.
 - The database is a container on the same server. Next: Amazon RDS for PostgreSQL (set `DATABASE_URL`).
 - The broker is Mosquitto on the same server. Next: AWS IoT Core (set `MQTT_HOST`, `MQTT_PORT=8883`

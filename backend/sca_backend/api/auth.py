@@ -2,8 +2,10 @@
 
 Staff send ``Authorization: Bearer <token>``. Locally the token is a JWT
 (JSON Web Token) signed by this API after a password login. On AWS the same
-code would instead check a token signed by Cognito; either way the token
-carries the user's role (``ama``, ``nadmo``, ``collector``, ``admin``) and zone.
+API also accepts an ID token signed by Amazon Cognito (when ``COGNITO_USER_POOL_ID``
+is set). A Cognito user is matched to a staff account by verified email; the role
+(``ama``, ``nadmo``, ``collector``, ``admin``) and zone always come from our ``users``
+table, so a suspended account is refused at once.
 
 Citizens never log in. Their app sends a random ``X-Device-Id``; we store only
 a salted hash of it, so reports can be tracked by the phone that made them
@@ -21,10 +23,14 @@ import secrets
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
+from functools import lru_cache
+from typing import Any
+
 import jwt
 from fastapi import Depends, Header, Request
 
 from ..config import get_settings
+from ..db import connection
 from .errors import ApiError
 
 TOKEN_HOURS = 12
@@ -66,9 +72,61 @@ def issue_token(user: User, version: int = 0) -> str:
     return jwt.encode(claims, get_settings().jwt_secret, algorithm="HS256")
 
 
+class CognitoVerifier:
+    """Checks a Cognito ID token's signature, issuer, audience and expiry.
+
+    From Alice's ``backend/initial`` branch (sca_api/auth.py).
+    """
+
+    def __init__(self, region: str, user_pool_id: str, client_id: str, jwks_client: Any = None):
+        self.issuer = f"https://cognito-idp.{region}.amazonaws.com/{user_pool_id}"
+        self.client_id = client_id
+        self.jwks = jwks_client or jwt.PyJWKClient(f"{self.issuer}/.well-known/jwks.json", cache_keys=True)
+
+    def verify(self, token: str) -> dict[str, Any]:
+        try:
+            key = self.jwks.get_signing_key_from_jwt(token).key
+            claims = jwt.decode(token, key, algorithms=["RS256"], audience=self.client_id, issuer=self.issuer,
+                                options={"require": ["exp", "iat", "sub", "token_use"]})
+        except jwt.PyJWTError as e:
+            raise ApiError(401, "unauthorized", "Your session has expired. Log in again.") from e
+        if claims.get("token_use") != "id":
+            raise ApiError(401, "unauthorized", "Send the Cognito ID token, not the access token.")
+        return claims
+
+
+@lru_cache(maxsize=1)
+def cognito_verifier() -> CognitoVerifier | None:
+    s = get_settings()
+    if not s.cognito_user_pool_id:
+        return None
+    return CognitoVerifier(s.cognito_region, s.cognito_user_pool_id, s.cognito_client_id)
+
+
+def _cognito_user(claims: dict[str, Any]) -> User:
+    if not (claims.get("email") and claims.get("email_verified") in (True, "true")):
+        raise ApiError(401, "unauthorized", "Your Cognito email is not verified.")
+    with connection() as conn:
+        row = conn.execute("SELECT user_id, name, role, zone_id, status FROM users WHERE lower(email) = lower(%s)",
+                           (claims["email"],)).fetchone()
+    if row is None:
+        raise ApiError(403, "forbidden", "This login has no staff account. Ask an admin to invite you.")
+    if row["status"] == "suspended":
+        raise ApiError(401, "unauthorized", "This account is not active.")
+    return User(row["user_id"], row["name"], row["role"], row["zone_id"])
+
+
 def current_user(request: Request, authorization: str | None = Header(default=None)) -> User:
     if not authorization or not authorization.startswith("Bearer "):
         raise ApiError(401, "unauthorized", "Log in first.")
+    verifier = cognito_verifier()
+    if verifier is not None:
+        try:
+            alg = jwt.get_unverified_header(authorization[7:]).get("alg")
+        except jwt.PyJWTError as e:
+            raise ApiError(401, "unauthorized", "Log in first.") from e
+        if alg == "RS256":
+            return _cognito_user(verifier.verify(authorization[7:]))
     try:
         claims = jwt.decode(authorization[7:], get_settings().jwt_secret, algorithms=["HS256"])
     except jwt.PyJWTError as e:
