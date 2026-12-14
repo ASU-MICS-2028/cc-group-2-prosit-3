@@ -1,4 +1,4 @@
-"""Command line: ``sca-backend migrate | seed | ingest | load | api | stress-setup | metrics``."""
+"""Command line: ``sca-backend migrate | seed | ingest | load | api | stress-setup | metrics | uptime``."""
 from __future__ import annotations
 
 import argparse
@@ -28,6 +28,9 @@ def main(argv: list[str] | None = None) -> None:
     st.add_argument("--remove", action="store_true")
     m = sub.add_parser("metrics", help="show ingest throughput for the last N minutes")
     m.add_argument("--minutes", type=int, default=10)
+    u = sub.add_parser("uptime", help="sensor uptime over the last N hours (target 99.5%%)")
+    u.add_argument("--hours", type=float, default=24)
+    u.add_argument("--cloudwatch", action="store_true", help="also publish it to CloudWatch (on AWS)")
     args = p.parse_args(argv)
 
     logging.basicConfig(level=logging.INFO, stream=sys.stderr,
@@ -64,6 +67,19 @@ def main(argv: list[str] | None = None) -> None:
         for r in rows:
             print(json.dumps({"minute": r[0].isoformat(), "received": r[1], "inserted": r[2],
                               "duplicates": r[3], "rejected": r[4], "batches": r[5], "maxLagMs": r[6]}))
+
+    elif args.cmd == "uptime":
+        from datetime import datetime, timedelta, timezone
+
+        import psycopg
+
+        from .uptime import TARGET_PERCENT, publish_cloudwatch, sensor_uptime
+        end = datetime.now(timezone.utc)
+        with psycopg.connect(s.database_url) as conn:
+            up = sensor_uptime(conn, end - timedelta(hours=args.hours), end)
+        print(json.dumps({"percent": up.percent, "byType": up.by_type, "target": TARGET_PERCENT}))
+        if args.cloudwatch:
+            publish_cloudwatch(up)
 
 
 if __name__ == "__main__":
