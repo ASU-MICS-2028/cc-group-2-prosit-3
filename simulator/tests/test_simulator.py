@@ -228,7 +228,7 @@ def test_heavy_use_fills_bins_faster_in_that_zone_only():
     def fill_after(boost):
         w = World(REG, StormDayRain(T0.date()), burning_enabled=False)
         if boost:
-            w.fill_boost["makola"] = 5.0
+            w.fill_boost["makola"] = 60.0
         t = T0
         for _ in range(60):
             w.step(t, 1)
@@ -236,7 +236,7 @@ def test_heavy_use_fills_bins_faster_in_that_zone_only():
         return w.true_value("BF-MK-01"), w.true_value("BF-EL-02")
 
     (mk_normal, el_normal), (mk_heavy, el_heavy) = fill_after(False), fill_after(True)
-    assert mk_heavy > mk_normal + 5
+    assert mk_heavy > mk_normal + 50
     assert el_heavy == pytest.approx(el_normal)
 
 

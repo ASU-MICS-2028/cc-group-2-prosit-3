@@ -29,7 +29,7 @@ const weatherOptions: { mode: WeatherMode; label: string; icon: typeof Sun; tip:
 ]
 const wasteOptions: { mode: WasteMode; label: string; tip: string }[] = [
   { mode: 'normal', label: 'Normal use', tip: 'Bins fill at the usual rate' },
-  { mode: 'heavy', label: 'Heavy use', tip: 'Bins fill 5 times faster, like a market day' },
+  { mode: 'heavy', label: 'Heavy use', tip: 'Bins fill fast, about 1% every simulated minute, like a busy market day' },
 ]
 
 function setInternet(on: boolean) {
@@ -114,8 +114,9 @@ function setInternet(on: boolean) {
 .zc {
   display: grid;
   gap: 10px;
-  padding: var(--s3) var(--s3) var(--s2);
+  padding: var(--s3) var(--s3) var(--s3);
   border-top: 1px solid var(--line);
+  container-type: inline-size;
 }
 header {
   display: flex;
@@ -163,6 +164,7 @@ h3 {
 }
 .seg {
   display: inline-flex;
+  flex-wrap: wrap;
   gap: 2px;
   padding: 3px;
   background: var(--canvas);
@@ -217,5 +219,23 @@ h3 {
 button:disabled {
   opacity: 0.5;
   cursor: default;
+}
+/* Narrow zone cards (two maps side by side on a small screen): label above, options full width */
+@container (max-width: 460px) {
+  .row > .label {
+    width: 100%;
+  }
+  .seg {
+    border-radius: var(--r-card);
+  }
+  .seg button,
+  .action {
+    padding: 5px 9px;
+  }
+  header {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+  }
 }
 </style>

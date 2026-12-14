@@ -38,9 +38,10 @@ from .registry import load_registry
 from .scenarios import SCENARIOS, Scenario, climate
 from .uplink import CsvUplink, MqttUplink, Outage, OutageUplink, TlsConfig, Uplink
 from .forecast import FORECAST_TOPIC, forecast_mm
+from .devices import INTERVAL_MIN
 from .weather import WithExtraStorms
 
-WASTE_BOOST = 5.0  # "heavy use": bins fill this many times faster
+WASTE_BOOST = 60.0  # "heavy use": extra bin fill in %/hour (about 1% per simulated minute)
 
 log = logging.getLogger("sca_sim")
 
@@ -145,7 +146,7 @@ def cmd_run(a: argparse.Namespace) -> None:
             },
             "rain": fleet.world.rain_now,
             "controls": {
-                z: {"weather": rain.mode(z), "waste": "heavy" if fleet.world.fill_boost.get(z, 1.0) > 1 else "normal"}
+                z: {"weather": rain.mode(z), "waste": "heavy" if fleet.world.fill_boost.get(z, 0.0) > 0 else "normal"}
                 for z in fleet.world.zone_ids
             },
         }))
@@ -196,7 +197,11 @@ def cmd_run(a: argparse.Namespace) -> None:
                     fleet.world.fill_boost[z] = WASTE_BOOST
                 else:
                     fleet.world.fill_boost.pop(z, None)
-            event(f"{names}: bins now fill " + ("5 times faster (heavy use)" if mode == "heavy" else "at the normal rate"),
+                for dev in fleet.devices.values():  # report every 5 min while bins fill fast, so it shows
+                    if dev.sensor.zone_id == z and dev.sensor.type == "bin":
+                        dev.interval_min = 5 if mode == "heavy" else INTERVAL_MIN["bin"]
+                        dev.force_sample = True
+            event(f"{names}: " + ("heavy use, bins fill about 1% every minute" if mode == "heavy" else "bins back to normal use"),
                   "action", action="waste", zones=zones, mode=mode)
         elif action == "empty_zone":
             emptied = [sid for sid in fleet.world.bin_ids if fleet.world.b_zone[fleet.world._b_index[sid]] in zones]
