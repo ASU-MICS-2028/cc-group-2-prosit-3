@@ -119,6 +119,8 @@ export const live = reactive({
   rain: {} as Record<string, number>,
   /** What the demo controls are set to in each zone, as the simulator reports it (so every viewer sees the same). */
   zoneControls: Object.fromEntries(registry.zones.map((z) => [z.id, { weather: 'natural', waste: 'normal' }])) as Record<string, ZoneControlState>,
+  /** The simulation is frozen (Pause button). */
+  paused: false,
   /** Bins and drains the person just asked to empty or de-silt, with the time they asked (ms). */
   pending: {} as Record<string, number>,
   feed: [] as FeedItem[],
@@ -301,6 +303,7 @@ function handle(topic: string, payload: Uint8Array) {
   if (topic === 'sca/v1/sim/clock') {
     live.clock = m.ts as string
     live.speed = Number(m.speed ?? 0)
+    live.paused = m.paused === true
     live.scenario = String(m.scenario ?? '')
     return
   }
@@ -388,6 +391,14 @@ export const controls = {
   rain: (zoneId: string | null, peak = 30, hours = 3) => send('sca/v1/sim/control', { action: 'rain', zoneId, peak, hours }),
   outage: (gatewayId: string, minutes = 40) => send('sca/v1/sim/control', { action: 'outage', gatewayId, minutes }),
   restore: (gatewayId: string) => send('sca/v1/sim/control', { action: 'restore', gatewayId }),
+  pause: () => {
+    live.paused = true
+    send('sca/v1/sim/control', { action: 'pause' })
+  },
+  resume: () => {
+    live.paused = false
+    send('sca/v1/sim/control', { action: 'resume' })
+  },
   speed: (speed: number) => (SNAPSHOT ? playbackSpeed(speed) : send('sca/v1/sim/control', { action: 'speed', speed })),
   /** Hold a zone's weather: natural (the scenario's own), dry, steady rain or a downpour. */
   weather: (zoneId: string, mode: WeatherMode) => {

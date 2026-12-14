@@ -71,4 +71,5 @@ reports what it did on `sca/v1/sim/events`, and the current weather and bin sett
 | `{"action":"rain","zoneId":"makola","peak":40,"hours":3}` | Starts an extra storm now (`zoneId` null = both zones) |
 | `{"action":"outage","gatewayId":"GW-MK-01","minutes":40}` | Cuts that gateway's internet (store-and-forward, local alarms) |
 | `{"action":"restore","gatewayId":"GW-MK-01"}` | Ends the outage now |
+| `{"action":"pause"}` / `{"action":"resume"}` | Freezes time (rain, drains, bins stop changing; buttons still work) / starts it again |
 | `{"action":"speed","speed":120}` | Changes simulation speed (1-600x) |

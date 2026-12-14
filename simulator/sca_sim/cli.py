@@ -127,6 +127,7 @@ def cmd_run(a: argparse.Namespace) -> None:
 
     log.info("running %s from %s to %s at %sx", a.scenario, iso(start), iso(end), a.speed)
     clock = {"wall0": time.monotonic(), "sim0": t}
+    paused = {"on": False}
     dt = 1
 
     def event(text: str, kind: str = "info", **data: object) -> None:
@@ -222,6 +223,13 @@ def cmd_run(a: argparse.Namespace) -> None:
             else:
                 up.outages = [o for o in up.outages if o.end <= t]
                 event(f"Internet restored at gateway {gid}", "network", action="restore", gatewayId=gid)
+        elif action in ("pause", "resume"):
+            if (action == "pause") == paused["on"]:
+                return
+            paused["on"] = action == "pause"
+            clock["wall0"], clock["sim0"] = time.monotonic(), t
+            event("Simulation paused: time, rain, drains and bins are frozen" if paused["on"] else "Simulation resumed",
+                  "info", action=action)
         elif action == "speed":
             a.speed = float(min(max(m.get("speed", 60), 1), 600))
             clock["wall0"], clock["sim0"] = time.monotonic(), t
@@ -229,12 +237,27 @@ def cmd_run(a: argparse.Namespace) -> None:
 
     try:
         while t < end:
+            if paused["on"]:
+                # Frozen: nothing changes by itself, but buttons still work (an emptied bin reports at once).
+                acted = False
+                while not commands.empty():
+                    handle(*commands.get())
+                    acted = True
+                if acted and paused["on"]:
+                    fleet.step(t, 0)
+                    publish_state()
+                control.publish(CLOCK_TOPIC, encode({"ts": iso(t), "speed": a.speed, "scenario": a.scenario, "paused": True}),
+                                retain=True)
+                time.sleep(0.25)
+                if paused["on"]:
+                    continue
             sim_now["t"] = t
             sc.fire_events(t)
             while not commands.empty():
                 handle(*commands.get())
             fleet.step(t, dt)
-            control.publish(CLOCK_TOPIC, encode({"ts": iso(t), "speed": a.speed, "scenario": a.scenario}), retain=True)
+            control.publish(CLOCK_TOPIC, encode({"ts": iso(t), "speed": a.speed, "scenario": a.scenario, "paused": False}),
+                            retain=True)
             publish_state()
             if t.minute % 15 == 0:
                 publish_forecasts()

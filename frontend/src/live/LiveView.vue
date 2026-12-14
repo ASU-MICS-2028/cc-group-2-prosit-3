@@ -4,7 +4,7 @@
  * MQTT broker, plus buttons that steer the simulation during a demo.
  */
 import { computed, onMounted } from 'vue'
-import { Wifi, WifiOff } from 'lucide'
+import { Pause, Play, Wifi, WifiOff } from 'lucide'
 import { iconSvg } from '../lib/icon'
 import { STATUS_HEX } from '../lib/status'
 import DayStrip from './DayStrip.vue'
@@ -50,7 +50,7 @@ const zoneName = (id: string) => ZONES.find((z) => z.id === id)?.name ?? id
       </div>
 
       <div class="clock">
-        <span class="time mono">{{ hhmm(live.clock) }}</span>
+        <span class="time mono">{{ hhmm(live.clock) }}<em v-if="live.paused" class="paused-tag">Paused</em></span>
         <span class="label">{{ dateLabel }}<template v-if="live.scenario"> · {{ live.scenario }}</template></span>
       </div>
 
@@ -71,6 +71,17 @@ const zoneName = (id: string) => ZONES.find((z) => z.id === id)?.name ?? id
     </header>
 
     <nav class="panel bar" aria-label="Demo controls">
+      <div class="group">
+        <button
+          class="play"
+          :class="{ paused: live.paused }"
+          :disabled="SNAPSHOT"
+          :title="live.paused ? 'Start the simulation again' : 'Freeze time: rain, drains and bins stop changing'"
+          @click="live.paused ? controls.resume() : controls.pause()"
+        >
+          <span v-html="iconSvg(live.paused ? Play : Pause, 15)" />{{ live.paused ? 'Resume' : 'Pause' }}
+        </button>
+      </div>
       <div class="group">
         <span class="label">Speed</span>
         <div class="segmented" role="group" aria-label="Simulation speed">
@@ -238,6 +249,28 @@ h2 {
 }
 .group > button:hover {
   border-color: var(--ink);
+}
+.group > button.play {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: #fff;
+  font-weight: 500;
+}
+.group > button.play.paused {
+  background: var(--safe);
+  border-color: var(--safe);
+}
+.paused-tag {
+  margin-left: 10px;
+  font-style: normal;
+  font-size: 13px;
+  font-weight: 600;
+  vertical-align: middle;
+  padding: 3px 10px;
+  border-radius: var(--r-pill);
+  background: var(--watch-tint);
+  color: var(--watch);
+  font-family: var(--font-sans);
 }
 .group > button.on {
   background: var(--danger);
