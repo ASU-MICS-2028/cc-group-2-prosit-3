@@ -6,9 +6,11 @@ A cloud platform that uses IoT (connected sensors), machine learning and AI to g
 
 > **All sensor data in this project is simulated.** No physical devices are used. See [Built vs simulated](#built-vs-simulated).
 
-| Live system | Presentation | Demo video | Report |
-|---|---|---|---|
-| **https://d1nuovat96cddz.cloudfront.net** (password `demo1234` for the demo accounts) | [Slides (PDF)](https://github.com/ASU-MICS-2028/cc-group-2-prosit-3/releases/download/prosit3-submission/SmartCity_Accra_PROSIT3_Slides.pdf) · [PowerPoint](https://github.com/ASU-MICS-2028/cc-group-2-prosit-3/releases/download/prosit3-submission/SmartCity_Accra_PROSIT3_Slides.pptx) | [Walkthrough with voice-over, 2 min 52 s (MP4)](https://github.com/ASU-MICS-2028/cc-group-2-prosit-3/releases/download/prosit3-submission/SmartCity_Accra_Demo.mp4) | [PROSIT 3 report](https://github.com/ASU-MICS-2028/cc-group-2-prosit-3/releases/tag/prosit3-submission) |
+| Live system | Presentation | Demo video |
+|---|---|---|
+| **https://d1nuovat96cddz.cloudfront.net** (password `demo1234` for the demo accounts) | [Slides (PDF)](https://drive.google.com/file/d/1hFosyCNCqHVnMcMl2twNiP8AioaW5V-G/view) · [PowerPoint](https://drive.google.com/file/d/108diqq86fyqMqKu1mt_vzwcNirFV-Joh/view) | [Walkthrough with voice-over, 2 min 52 s](https://drive.google.com/file/d/1tj4RX6kCT946PdByWL6vV_PdDH00_yep/view) |
+
+All presentation files: [Google Drive folder](https://drive.google.com/drive/folders/1AfjkArTL2rRWp-BjQngbM218P0EgZcZ2).
 
 ![AMA dashboard during a simulated storm: Makola flood risk 100, two flood alerts waiting for approval](docs/screenshots/ama-dashboard.png)
 
