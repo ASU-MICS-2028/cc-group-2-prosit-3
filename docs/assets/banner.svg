@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 300" width="1200" height="300" role="img" aria-label="SmartCity Accra: clean drains, clean air, fewer floods">
+  <title>SmartCity Accra: clean drains, clean air, fewer floods</title>
+  <style>
+    .t { font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; }
+    .h { font-size: 64px; font-weight: 700; fill: #ffffff; letter-spacing: -1px; }
+    .s { font-size: 24px; fill: #EFA22F; }
+    .c { font-size: 15px; fill: #B8C2C5; }
+    .chip { font-size: 15px; fill: #ffffff; }
+    .fade { animation: fadein 1s ease-out both; }
+    .d1 { animation-delay: .2s } .d2 { animation-delay: .6s } .d3 { animation-delay: 1s } .d4 { animation-delay: 1.3s } .d5 { animation-delay: 1.6s }
+    @keyframes fadein { from { opacity: 0; transform: translateY(8px) } to { opacity: 1; transform: none } }
+    .wave1 { animation: drift 9s linear infinite; }
+    .wave2 { animation: drift 14s linear infinite reverse; }
+    @keyframes drift { from { transform: translateX(0) } to { transform: translateX(-600px) } }
+    .pulse { transform-box: fill-box; transform-origin: center; animation: pulse 2.4s ease-out infinite; }
+    .p2 { animation-delay: .6s } .p3 { animation-delay: 1.2s } .p4 { animation-delay: 1.8s } .p5 { animation-delay: .9s }
+    @keyframes pulse { 0% { transform: scale(1); opacity: .7 } 100% { transform: scale(3.2); opacity: 0 } }
+    .rise { animation: rise 6s ease-in-out infinite; }
+    @keyframes rise { 0%,100% { transform: translateY(0) } 50% { transform: translateY(-10px) } }
+  </style>
+  <rect width="1200" height="300" fill="#111416"/>
+  <!-- water: two drifting waves -->
+  <g class="rise" opacity=".9">
+    <path class="wave1" fill="#16466B" opacity=".55" d="M0 252 Q75 238 150 252 T300 252 T450 252 T600 252 T750 252 T900 252 T1050 252 T1200 252 T1350 252 T1500 252 T1650 252 T1800 252 V300 H0 Z"/>
+    <path class="wave2" fill="#3D86C6" opacity=".35" d="M0 266 Q100 252 200 266 T400 266 T600 266 T800 266 T1000 266 T1200 266 T1400 266 T1600 266 T1800 266 V300 H0 Z"/>
+  </g>
+  <!-- sensors on the right: status colours pulse like live readings -->
+  <g transform="translate(860 70)">
+    <circle cx="40" cy="30" r="7" fill="#23A26D"/><circle class="pulse" cx="40" cy="30" r="7" fill="#23A26D"/>
+    <circle cx="150" cy="10" r="7" fill="#EFA22F"/><circle class="pulse p2" cx="150" cy="10" r="7" fill="#EFA22F"/>
+    <circle cx="250" cy="60" r="7" fill="#E5533D"/><circle class="pulse p3" cx="250" cy="60" r="7" fill="#E5533D"/>
+    <circle cx="95" cy="105" r="7" fill="#3D86C6"/><circle class="pulse p4" cx="95" cy="105" r="7" fill="#3D86C6"/>
+    <circle cx="205" cy="130" r="7" fill="#23A26D"/><circle class="pulse p5" cx="205" cy="130" r="7" fill="#23A26D"/>
+    <path d="M40 30 L150 10 L250 60 M95 105 L205 130 L250 60 M40 30 L95 105" stroke="#3a464b" stroke-width="1.2" fill="none" stroke-dasharray="4 5"/>
+  </g>
+  <g class="t">
+    <text x="60" y="112" class="h fade d1">SmartCity Accra</text>
+    <text x="62" y="152" class="s fade d2">Clean drains, clean air, fewer floods.</text>
+    <text x="62" y="186" class="c fade d3">AI · machine learning · IoT early warnings for Accra, running on AWS. A person approves every alert.</text>
+    <g class="fade d4">
+      <rect x="60" y="204" width="104" height="30" rx="15" fill="#1C2529" stroke="#3D86C6"/>
+      <circle cx="78" cy="219" r="5" fill="#3D86C6"/><text x="90" y="224" class="chip">Flooding</text>
+      <rect x="174" y="204" width="86" height="30" rx="15" fill="#1C2529" stroke="#EFA22F"/>
+      <circle cx="192" cy="219" r="5" fill="#EFA22F"/><text x="204" y="224" class="chip">Waste</text>
+      <rect x="270" y="204" width="116" height="30" rx="15" fill="#1C2529" stroke="#23A26D"/>
+      <circle cx="288" cy="219" r="5" fill="#23A26D"/><text x="300" y="224" class="chip">Air quality</text>
+    </g>
+    <text x="62" y="272" class="c fade d5" style="font-size:13px">ICS 534 Cloud Computing · PROSIT 3 · Ashesi University · Team Storm Surfers</text>
+  </g>
+</svg>
