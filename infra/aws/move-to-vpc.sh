@@ -16,6 +16,8 @@ CF=${CF:-d1nuovat96cddz.cloudfront.net}
 IDS=smartcity-ids.txt   # written by launch-ec2.sh, read by update-server.sh
 # shellcheck disable=SC1090
 source <(tr ' ' '\n' < "$IDS")
+# fields that older ID files do not have
+HOST=${HOST:-ec2-${EIP//./-}.$AWS_DEFAULT_REGION.compute.amazonaws.com} VPC=${VPC:-} OLD_IID=${OLD_IID:-} OLD_SG=${OLD_SG:-} AMI=${AMI:-}
 
 q() { aws ec2 describe-instances --instance-ids "$1" --query "Reservations[0].Instances[0].$2" --output text; }
 out() { aws cloudformation describe-stacks --stack-name "$STACK" --query "Stacks[0].Outputs[?OutputKey=='$1'].OutputValue" --output text; }
