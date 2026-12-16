@@ -231,3 +231,16 @@ def test_open_data_is_delayed_and_aggregated(api):
     rows = api.get("/api/v1/open/hourly?days=1").json()["rows"]
     assert len(rows) == 1 and rows[0]["avg"] == 40.0 and "sensorId" not in rows[0]
     assert api.get("/api/v1/open/hourly?format=csv").text.startswith("hour,zoneId,type")
+
+
+def test_open_daily_serves_the_batch_layer(api):
+    """Rows written by `sca-mr load-db` come back through the open data API, filtered and as CSV."""
+    import json as _json
+    with psycopg.connect(api.db) as conn:
+        for day, pm in (("2026-06-01", 22.5), ("2026-06-02", 12.0)):
+            conn.execute("INSERT INTO zone_daily_stats (zone_id, day, stats, pm25_mean) VALUES (%s, %s, %s, %s) "
+                         "ON CONFLICT DO NOTHING",
+                         ("makola", day, _json.dumps({"pm25_mean": pm, "pm25_over_who24h": pm > 15, "uptime": 0.998}), pm))
+    rows = api.get("/api/v1/open/daily?zone=makola&start=2026-06-02").json()["rows"]
+    assert [r["day"] for r in rows] == ["2026-06-02"] and rows[0]["pm25_over_who24h"] is False
+    assert api.get("/api/v1/open/daily?format=csv").text.startswith("day,zoneId,pm25_mean")

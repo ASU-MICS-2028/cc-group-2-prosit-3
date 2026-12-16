@@ -205,6 +205,7 @@ Rainfall is stored the same way, with `type = 'rain'`, one simulated rain gauge 
 | `GET /api/v1/dashboard/day?date=` | ama, nadmo, collector, admin | One day for the dashboard in one call: each sensor's hourly values, rain and flood risk per zone per hour, latest flood risk |
 | `GET /api/v1/zones/{zoneId}/status` | public | Flood and air in plain words (citizen app, open data) |
 | `GET /api/v1/open/hourly?days=&format=csv` | public | Hourly zone averages, one hour late, CC BY 4.0 |
+| `GET /api/v1/open/daily?zone=&start=&end=&format=csv` | public | Daily zone indicators over the whole archive, from the MapReduce batch layer (`zone_daily_stats`), CC BY 4.0 |
 | `GET /api/v1/open/sdg?days=` | public | SDG 11 indicators per zone (11.6.2 PM2.5, 11.6.1 bins over 90%, 11.5 flood hours and people warned) |
 
 ### 6.3 Sensor with health
@@ -315,4 +316,4 @@ they fall back to built-in storm-day data so the screens still open.
 | `stores/field.ts` | `GET /collector/route`, `POST /bins/{id}/emptied`, `POST /reports`, `GET /reports/mine` |
 | `stores/admin.ts` | `GET/POST /users`, `PATCH /users/{id}`, `PATCH /sensors/{id}` |
 | Zone panel air forecast | `GET /zones/{id}/air-forecast` |
-| Open data page (`#/open`) | `/zones/{id}/status`, `/open/sdg`, `/open/hourly` |
+| Open data page (`#/open`) | `/zones/{id}/status`, `/open/sdg`, `/open/hourly`, `/open/daily` |

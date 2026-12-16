@@ -6,6 +6,10 @@ A cloud platform that uses IoT (connected sensors), machine learning and AI to g
 
 > **All sensor data in this project is simulated.** No physical devices are used. See [Built vs simulated](#built-vs-simulated).
 
+| Live system | Presentation | Demo video | Report |
+|---|---|---|---|
+| **https://d1nuovat96cddz.cloudfront.net** (password `demo1234` for the demo accounts) | [Slides (PDF)](https://github.com/ASU-MICS-2028/cc-group-2-prosit-3/releases/download/prosit3-submission/SmartCity_Accra_PROSIT3_Slides.pdf) · [PowerPoint](https://github.com/ASU-MICS-2028/cc-group-2-prosit-3/releases/download/prosit3-submission/SmartCity_Accra_PROSIT3_Slides.pptx) | [Walkthrough with voice-over, 2 min 52 s (MP4)](https://github.com/ASU-MICS-2028/cc-group-2-prosit-3/releases/download/prosit3-submission/SmartCity_Accra_Demo.mp4) | [PROSIT 3 report](https://github.com/ASU-MICS-2028/cc-group-2-prosit-3/releases/tag/prosit3-submission) |
+
 ![AMA dashboard during a simulated storm: Makola flood risk 100, two flood alerts waiting for approval](docs/screenshots/ama-dashboard.png)
 
 ## Contents
@@ -13,6 +17,8 @@ A cloud platform that uses IoT (connected sensors), machine learning and AI to g
 - [What the platform does](#what-the-platform-does)
 - [Screens](#screens)
 - [Architecture](#architecture)
+- [Batch analytics (MapReduce)](#batch-analytics-mapreduce)
+- [AWS network (VPC)](#aws-network-vpc)
 - [Results](#results)
 - [Run it](#run-it)
 - [Built vs simulated](#built-vs-simulated)
@@ -44,6 +50,7 @@ Traffic, water and energy are future work, because they need data from the Polic
 6. **A person decides.** An AMA officer reviews each suggestion. Nothing is sent without approval. City-wide alerts need two officers, and an unanswered flood alert goes to NADMO.
 7. **People are told** by SMS (works on basic phones) and in the apps, in English, Twi and Ga.
 8. **Everyone can see the trends** on a public open data page with SDG 11 indicators.
+9. **MapReduce batch jobs** go through the whole archive of readings (2.6 million in four years) and work out daily indicators per zone and the drains and bins that are most often in danger, for planning and open data.
 
 ## Screens
 Staff sign in and see only their own role's screens. The sign-in page has one-click demo accounts for each role (password `demo1234`); the citizen app, open data and live simulation need no sign-in. See [Accounts and sign-in](#accounts-and-sign-in).
@@ -71,6 +78,9 @@ Staff sign in and see only their own role's screens. The sign-in page has one-cl
  API (FastAPI)                 logins and roles · approval workflow · SMS · open data
         │
  Web app (Vue)                 AMA · review · NADMO · collector · citizen · admin · live view · open data
+
+ Batch layer (nightly)         readings archive → MapReduce: sensor_day → zone_daily + hotspots
+                               → zone_daily_stats table → open data API (/open/daily)  →  Amazon EMR + S3
 ```
 
 Locally everything runs in Docker. The cloud version uses the AWS service on the right of each line.
@@ -87,6 +97,20 @@ Locally everything runs in Docker. The cloud version uses the AWS service on the
 Message formats, API endpoints and ML outputs are defined in [docs/data-contract.md](docs/data-contract.md).
 Visual rules and the alert approval workflow are in [docs/design-brief.md](docs/design-brief.md).
 
+## Batch analytics (MapReduce)
+The live pipeline (speed layer) answers "what is happening now?". The **batch layer** in [`mapreduce/`](mapreduce/README.md) answers "what happened over four years?" without loading the live database. It is a MapReduce engine that follows Hadoop's model (input splits, parallel map tasks, combiners, hash partitioning, sorted spills, shuffle and merge, parallel reducers, job counters) and three chained jobs:
+
+| Job | Output | Used for |
+|---|---|---|
+| `sensor_day` | one row per sensor per day: time-weighted mean, minutes above watch and danger, rain in mm, coverage | sensor uptime against the 99.5% target |
+| `zone_daily` | one row per zone per day: PM2.5 mean and WHO 24 h check, bin-full share, flood drain-hours, rain, uptime | SDG 11.6.1 and 11.6.2, the open data API `/api/v1/open/daily` |
+| `hotspots` | one row per sensor per year: hours at watch and danger level | which drains need desilting and which bins need bigger skips |
+
+On the four-year archive (2,630,292 readings) the pipeline runs in **about 15 seconds** on 2 cores; two workers are **2.0 times faster** than one. Results match the simulator's ground truth within 1% for PM2.5 and bin fullness. The same jobs run unchanged on **Apache Spark** (identical output, tested) and under **Hadoop Streaming on Amazon EMR**.
+
+## AWS network (VPC)
+The server runs in its own VPC, built from [`infra/aws/vpc.yaml`](infra/aws/vpc.yaml) (CloudFormation). Details: [docs/deploy-aws.md](docs/deploy-aws.md#network-vpc).
+
 ## Results
 Measured on held-out simulated data (the last 270 days, never used in training). Details are in [ml/README.md](ml/README.md).
 
@@ -99,6 +123,7 @@ Measured on held-out simulated data (the last 270 days, never used in training).
 | Citizen report sorting | 70% correct category | |
 | Pipeline load test | 5,000 readings a minute, none lost, slowest 235 ms | |
 | Digital twin, 60 rainy-season days, AI plan vs today's routine | 24% fewer hours of overflowing bins, 51% less burning, 45% more truck km | |
+| MapReduce batch layer, 2.63 million readings | 15 s on 2 cores; PM2.5 and bin-full share within 1% of ground truth | 23 s with 1 worker |
 
 ## Run it
 
@@ -125,6 +150,7 @@ Other commands (`make help` lists them all):
 | `make stress` | Load test with fake sensors, then show the throughput |
 | `make data` then `make train` | Make a year of history and retrain every model |
 | `make twin` | Compare today's collection routine with the AI plan |
+| `make batch` | MapReduce batch layer: export the readings, run the jobs, publish daily indicators to the open data API |
 | `make test` | Run all automated tests |
 | `make down` / `make reset` | Stop (keep data) / stop and delete all data |
 
@@ -170,6 +196,7 @@ On AWS, Amazon Cognito would replace the local sign-in (and add MFA); the screen
 | Pipeline, database, API, ML models, AI agents, route planner | **Built**, runs locally with Docker |
 | Dashboard, review screen, NADMO, collector, citizen, admin, live view | **Built**, connected to the API |
 | Open data portal and SDG 11 panel | **Built**, numbers from simulated data |
+| MapReduce batch layer | **Built**, runs on one machine (parallel processes) or Spark; Hadoop Streaming / EMR ready, not run on a cluster |
 | SMS alerts | Simulated; real SMS to test numbers only, if an Arkesel key is set |
 | AWS deployment | **Running** on one EC2 server with Docker ([docs/deploy-aws.md](docs/deploy-aws.md)). IoT Core, RDS and Cognito designed, not yet moved |
 
@@ -179,23 +206,25 @@ On AWS, Amazon Cognito would replace the local sign-in (and add MFA); the screen
 - [x] Week 2: flood, bin and air models, fault detection, report sorting, model registry with a shadow model for A/B comparison
 - [x] Week 3: AI agents, route planner (OR-Tools), digital twin, top reasons shown for every flood prediction
 - [x] Week 4: all screens on live data, approval workflow with audit log, open data and SDG 11 panel, recorded demo
+- [x] Batch layer: MapReduce jobs over the whole archive, daily indicators in the open data API
+- [x] Deploy to AWS: EC2 in its own VPC, CloudFront for HTTPS ([docs/deploy-aws.md](docs/deploy-aws.md))
+- [x] Real SMS to test numbers (Arkesel or Amazon SNS), sensor uptime report ([docs/sms-testing.md](docs/sms-testing.md))
+- [x] Presentation, demo video with voice-over, PROSIT 3 report
 
-**To do**
-- [ ] Demo script and backup screen recording
-- [ ] Report: where each PROSIT deliverable is met
-- [ ] Community engagement and sustainability plan (who pays, who maintains, how residents sign up)
-- [x] Deploy to AWS: demo server on EC2 ([docs/deploy-aws.md](docs/deploy-aws.md))
-- [ ] Move to managed AWS services (RDS, IoT Core, S3 + CloudFront, Cognito)
-- [ ] Real SMS to test numbers
+**Next**
+- [ ] Move to managed AWS services (RDS in the VPC's private subnets, IoT Core, S3, Cognito)
+- [ ] Run the batch layer nightly on Amazon EMR from an S3 export
+- [ ] Test the Twi and Ga alert wording with residents; agree who pays, who maintains, how residents sign up
 
 ## Repository layout
 ```
 simulator/   sensors, radio, gateways, weather and storm scenarios (Python)
 backend/     ingest service, API, approval workflow, SMS, open data (Python, FastAPI)
 ml/          models, AI agents, route planner, digital twin, trained model files (Python)
+mapreduce/   batch layer: MapReduce engine and jobs over the readings archive (Python, Hadoop Streaming, Spark)
 frontend/    web app: dashboard, review, NADMO, phone apps, admin, live view, open data (Vue)
 shared/      registry.json: zones and sensors, used by every part
-infra/       broker configuration, AWS deployment scripts (infra/aws)
+infra/       broker configuration, AWS deployment: VPC template, scripts (infra/aws)
 docs/        CLARIFY, design brief, data contract, ethics, alert templates, screenshots
 ```
 Each folder has its own README with the details.
@@ -209,7 +238,9 @@ Each folder has its own README with the details.
 | [docs/ethics.md](docs/ethics.md) | Privacy, fairness and the Data Protection Act |
 | [docs/alert-templates.md](docs/alert-templates.md) | Alert wording in English, Twi and Ga |
 | [docs/sms-providers.md](docs/sms-providers.md) | SMS options in Ghana |
-| [docs/deploy-aws.md](docs/deploy-aws.md) | The AWS demo server: what runs where, scripts, cost |
+| [docs/deploy-aws.md](docs/deploy-aws.md) | The AWS deployment: VPC, server, CloudFront, scripts, cost |
+| [mapreduce/README.md](mapreduce/README.md) | The MapReduce batch layer: jobs, engine, results, running on EMR |
+| [docs/sms-testing.md](docs/sms-testing.md) | Real SMS to team test phones |
 
 ## Team: Storm Surfers
 | Member | Role |
