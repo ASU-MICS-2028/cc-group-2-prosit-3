@@ -29,5 +29,5 @@ IID=$(aws ec2 run-instances --image-id "$AMI" --instance-type "$TYPE" --key-name
   --tag-specifications "ResourceType=instance,Tags=[{Key=Name,Value=$NAME}]" --query 'Instances[0].InstanceId' --output text)
 aws ec2 wait instance-running --instance-ids "$IID"
 aws ec2 associate-address --instance-id "$IID" --allocation-id "$ALLOC" >/dev/null
-echo "IID=$IID EIP=$EIP HOST=$HOST SG=$SG ALLOC=$ALLOC" > $NAME-ids.txt
+echo "IID=$IID EIP=$EIP HOST=$HOST SG=$SG ALLOC=$ALLOC" > smartcity-ids.txt
 echo "Server $IID is starting. In about 10 minutes the app is at http://$HOST:5173"

@@ -1,6 +1,6 @@
 #!/bin/bash
 # Move the demo server from the default VPC into the project VPC (vpc.yaml).
-# Run in AWS CloudShell next to smartcity-ids.txt and vpc.yaml:
+# Run in AWS CloudShell next to smartcity-ids.txt and vpc.yaml (the same folder as update-server.sh):
 #
 #   bash move-to-vpc.sh              create the VPC stack, copy the server into it, move the Elastic IP
 #   bash move-to-vpc.sh --rollback   put the Elastic IP back on the old server and start it again
@@ -13,7 +13,7 @@ export AWS_DEFAULT_REGION=${AWS_DEFAULT_REGION:-eu-west-1}
 NAME=smartcity-accra
 STACK=$NAME-vpc
 CF=${CF:-d1nuovat96cddz.cloudfront.net}
-IDS=$NAME-ids.txt
+IDS=smartcity-ids.txt   # written by launch-ec2.sh, read by update-server.sh
 # shellcheck disable=SC1090
 source <(tr ' ' '\n' < "$IDS")
 
