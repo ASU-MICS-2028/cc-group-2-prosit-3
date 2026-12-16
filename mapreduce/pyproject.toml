@@ -1,0 +1,24 @@
+[project]
+name = "sca-mr"
+version = "0.1.0"
+description = "SmartCity Accra: MapReduce batch analytics over the sensor archive"
+requires-python = ">=3.11"
+dependencies = []  # the engine and jobs use only the standard library
+
+[project.optional-dependencies]
+db = ["psycopg[binary]>=3.1"]
+spark = ["pyspark>=3.5"]
+dev = ["pytest>=8"]
+
+[project.scripts]
+sca-mr = "sca_mr.cli:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["sca_mr*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

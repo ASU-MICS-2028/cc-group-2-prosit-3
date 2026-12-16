@@ -74,6 +74,45 @@ def open_hourly(request: Request, days: int = 7, format: str = "json"):
             "rows": data}
 
 
+@router.get("/open/daily")
+def open_daily(request: Request, zone: str | None = None, start: str | None = None, end: str | None = None,
+               format: str = "json"):
+    """Daily zone indicators over the whole archive, computed by the MapReduce batch layer (CC BY 4.0).
+
+    Filled by ``sca-mr pipeline`` and ``sca-mr load-db`` (see mapreduce/README.md). Empty until the
+    batch job has run. ``start`` and ``end`` are YYYY-MM-DD; at most 5 years are returned.
+    """
+    sql = ["SELECT zone_id, day, stats FROM zone_daily_stats WHERE zone_id <> 'stress'"]
+    args: list = []
+    if zone:
+        sql.append("AND zone_id = %s")
+        args.append(zone)
+    if start:
+        sql.append("AND day >= %s::date")
+        args.append(start)
+    if end:
+        sql.append("AND day <= %s::date")
+        args.append(end)
+    sql.append("ORDER BY day, zone_id LIMIT 4000")
+    try:
+        with connection() as conn:
+            rows = conn.execute(" ".join(sql), args).fetchall()
+    except Exception as e:  # table missing (batch never run) or a bad date
+        raise ApiError(400, "bad_request", "Could not read the daily indicators.") from e
+    fields = ["pm25_mean", "pm25_over_who24h", "bin_full_share", "flood_drain_hours", "drain_max", "rain_mm",
+              "uptime", "sensors", "readings"]
+    data = [{"day": r["day"].isoformat(), "zoneId": r["zone_id"], **{f: r["stats"].get(f) for f in fields}} for r in rows]
+    if format == "csv":
+        buf = io.StringIO()
+        w = csv.DictWriter(buf, fieldnames=["day", "zoneId", *fields])
+        w.writeheader()
+        w.writerows(data)
+        return Response(buf.getvalue(), media_type="text/csv",
+                        headers={"Content-Disposition": "attachment; filename=smartcity-accra-daily.csv"})
+    return {"licence": "CC BY 4.0", "simulated": True, "source": "MapReduce batch layer (sca-mr)",
+            "rows": data}
+
+
 SDG_SQL = """
 WITH h AS (
   SELECT date_trunc('hour', r.ts) AS hour, s.zone_id, s.type, s.sensor_id, max(r.value) AS v

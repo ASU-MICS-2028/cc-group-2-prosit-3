@@ -218,6 +218,24 @@ const dateText = (iso?: string) => (iso ? new Date(iso).toLocaleDateString('en-G
         </tbody>
       </table>
     </section>
+
+    <!-- Archive: daily indicators from the MapReduce batch layer -->
+    <section class="panel data">
+      <div class="sdg-head">
+        <div>
+          <h2 class="title">Daily indicators, full archive</h2>
+          <p class="label">
+            One row per zone per day: mean PM2.5, days over the WHO 24-hour guideline, bin-full share,
+            flood drain-hours, rain and sensor uptime. Worked out from every stored reading by our
+            MapReduce batch jobs. Licence CC BY 4.0.
+          </p>
+        </div>
+        <div class="links">
+          <a class="btn outline" href="/api/v1/open/daily?format=csv">Download all days (CSV)</a>
+          <a class="btn outline" href="/api/v1/open/daily" target="_blank" rel="noopener">JSON</a>
+        </div>
+      </div>
+    </section>
   </div>
 </template>
 

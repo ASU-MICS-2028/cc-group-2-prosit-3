@@ -2,7 +2,7 @@
 COMPOSE := docker compose
 SENSORS ?= 2000
 
-.PHONY: help up down reset logs ps data demo outage stress test train twin
+.PHONY: help up down reset logs ps data demo outage stress test train twin batch
 
 help:  ## show this list
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-8s %s\n", $$1, $$2}'
@@ -50,7 +50,13 @@ train:  ## retrain every model on data/ (after make data) and publish the versio
 twin:  ## digital twin: today's collection routine vs the AI plan, 60 days of rainy season
 	$(COMPOSE) run --rm ml-worker sca-ml twin --days 60 --start 2026-05-01
 
+batch:  ## MapReduce batch layer: export readings, run the jobs, load daily indicators for the open data API
+	$(COMPOSE) run --rm ml-worker sh -c "sca-mr export --out /data/readings.csv.gz && \
+		sca-mr pipeline --input /data/readings.csv.gz --out /data/mr-out && sca-mr load-db /data/mr-out"
+	@echo "Report: data/mr-out/report.md   API: /api/v1/open/daily"
+
 test:  ## run all automated tests (needs Python 3.11+; DB tests need TEST_DATABASE_URL)
 	cd simulator && pip install -q -e ".[dev]" && pytest -q
 	cd backend && pip install -q -e ".[dev]" && pytest -q
 	cd ml && pip install -q -e ".[dev]" && pytest -q
+	cd mapreduce && pip install -q -e ".[dev]" && pytest -q

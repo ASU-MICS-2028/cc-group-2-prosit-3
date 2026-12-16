@@ -15,7 +15,10 @@ COPY simulator/pyproject.toml simulator/
 COPY simulator/sca_sim simulator/sca_sim
 COPY ml/pyproject.toml ml/
 COPY ml/sca_ml ml/sca_ml
-RUN pip install ./backend ./simulator ./ml
+# the MapReduce batch jobs (pure Python) run in this image too: `make batch`
+COPY mapreduce/pyproject.toml mapreduce/
+COPY mapreduce/sca_mr mapreduce/sca_mr
+RUN pip install ./backend ./simulator ./ml ./mapreduce
 
 COPY shared shared
 COPY ml/artifacts ml/artifacts
