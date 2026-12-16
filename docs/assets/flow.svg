@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 210" width="1200" height="210" role="img" aria-label="How one reading becomes a warning: sensor, gateway, MQTT, ingest, PostgreSQL, ML and AI agents, officer approval, SMS">
+  <title>How one reading becomes a warning</title>
+  <style>
+    .t { font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; }
+    .lbl { font-size: 14px; font-weight: 600; fill: #111416; text-anchor: middle; }
+    .sub { font-size: 11.5px; fill: #5F6B70; text-anchor: middle; }
+    .box { fill: #ffffff; stroke: #D9DFDE; stroke-width: 1.5; }
+    .hl { fill: #FFF4E0; stroke: #EFA22F; stroke-width: 2; }
+    .line { stroke: #B8C2C5; stroke-width: 2; stroke-dasharray: 6 6; animation: dash 1.2s linear infinite; }
+    @keyframes dash { to { stroke-dashoffset: -24 } }
+    .glow { animation: glow 4s ease-in-out infinite; }
+    @keyframes glow { 0%,60%,100% { fill: #FFF4E0 } 70%,85% { fill: #FFE1A8 } }
+  </style>
+  <rect width="1200" height="210" fill="#F7F9F9" rx="14"/>
+  <path id="track" d="M75 95 H1125" fill="none"/>
+  <line x1="75" y1="95" x2="1125" y2="95" class="line"/>
+  <!-- moving readings -->
+  <circle r="7" fill="#3D86C6"><animateMotion dur="5s" repeatCount="indefinite" calcMode="linear"><mpath href="#track"/></animateMotion></circle>
+  <circle r="7" fill="#E5533D"><animateMotion dur="5s" begin="1.7s" repeatCount="indefinite" calcMode="linear"><mpath href="#track"/></animateMotion></circle>
+  <circle r="7" fill="#23A26D"><animateMotion dur="5s" begin="3.4s" repeatCount="indefinite" calcMode="linear"><mpath href="#track"/></animateMotion></circle>
+  <g class="t">
+    <!-- 8 stages -->
+    <g><rect class="box" x="20" y="60" width="110" height="70" rx="12"/><text class="lbl" x="75" y="92">Sensor</text><text class="sub" x="75" y="112">drain · bin · air</text></g>
+    <g><rect class="box" x="160" y="60" width="110" height="70" rx="12"/><text class="lbl" x="215" y="92">Gateway</text><text class="sub" x="215" y="112">24 h offline</text></g>
+    <g><rect class="box" x="300" y="60" width="110" height="70" rx="12"/><text class="lbl" x="355" y="92">MQTT</text><text class="sub" x="355" y="112">TLS</text></g>
+    <g><rect class="box" x="440" y="60" width="110" height="70" rx="12"/><text class="lbl" x="495" y="92">Ingest</text><text class="sub" x="495" y="112">validate</text></g>
+    <g><rect class="box" x="580" y="60" width="110" height="70" rx="12"/><text class="lbl" x="635" y="92">PostgreSQL</text><text class="sub" x="635" y="112">+ audit log</text></g>
+    <g><rect class="box" x="720" y="60" width="110" height="70" rx="12"/><text class="lbl" x="775" y="92">ML + AI</text><text class="sub" x="775" y="112">every 15 min</text></g>
+    <g><rect class="hl glow" x="860" y="60" width="130" height="70" rx="12"/><text class="lbl" x="925" y="92">Officer decides</text><text class="sub" x="925" y="112">approve · edit · reject</text></g>
+    <g><rect class="box" x="1020" y="60" width="160" height="70" rx="12"/><text class="lbl" x="1100" y="92">SMS to residents</text><text class="sub" x="1100" y="112">English · Twi · Ga</text></g>
+    <text x="600" y="172" class="sub" style="font-size:13px">One reading every few seconds in a storm → about 52 minutes of warning (simulated test data) → nothing is sent until a person approves</text>
+  </g>
+</svg>
