@@ -5,7 +5,7 @@
 <p align="center">
   <a href="https://d1nuovat96cddz.cloudfront.net"><b>Live system</b></a> ·
   <a href="https://drive.google.com/file/d/1tj4RX6kCT946PdByWL6vV_PdDH00_yep/view"><b>Demo video</b></a> ·
-  <a href="https://drive.google.com/file/d/1hFosyCNCqHVnMcMl2twNiP8AioaW5V-G/view"><b>Slides</b></a> ·
+  <a href="https://drive.google.com/file/d/1skSxn8h5SCIAYStMqK-FpD3h9v2cD_2C/view"><b>Slides</b></a> ·
   <a href="#10-run-it"><b>Run it</b></a>
 </p>
 
@@ -24,7 +24,7 @@ An AI, machine learning and IoT platform that gives Accra early flood warnings, 
 |---|---|
 | **Live system** | **https://d1nuovat96cddz.cloudfront.net** (AWS: EC2 in its own VPC, behind CloudFront) |
 | **Demo logins** | One click on the sign-in page, or `ama1@demo.sca`, `nadmo1@demo.sca`, `makola1@demo.sca`, `admin@demo.sca` with password `demo1234` |
-| **Presentation** | [Slides (PDF)](https://drive.google.com/file/d/1hFosyCNCqHVnMcMl2twNiP8AioaW5V-G/view) · [PowerPoint](https://drive.google.com/file/d/108diqq86fyqMqKu1mt_vzwcNirFV-Joh/view) · [all files](https://drive.google.com/drive/folders/1AfjkArTL2rRWp-BjQngbM218P0EgZcZ2) |
+| **Presentation** | [Slides (PDF)](https://drive.google.com/file/d/1skSxn8h5SCIAYStMqK-FpD3h9v2cD_2C/view) · [PowerPoint](https://drive.google.com/file/d/1g0jkDDRqjE8YIwOj0x2Ar56pCgZie-vJ/view) · [all files](https://drive.google.com/drive/folders/1AfjkArTL2rRWp-BjQngbM218P0EgZcZ2) |
 | **Demo video** | [Walkthrough with voice-over, 2 min 52 s](https://drive.google.com/file/d/1tj4RX6kCT946PdByWL6vV_PdDH00_yep/view) |
 | **Run it yourself** | `make up`, then open http://localhost:5173 ([Run it](#10-run-it)) |
 | **Focus** | Flooding, waste and air quality in East Legon and Makola Market |
@@ -79,28 +79,9 @@ Accra floods almost every rainy season. Waste blocks the drains, and burned wast
 
 ## 3. Architecture
 
-```mermaid
-flowchart TB
-  subgraph Field["Field (simulated)"]
-    S["24 sensors<br/>drain · bin · PM2.5 · rain"] -->|"LoRaWAN radio<br/>collisions, signal loss"| G["2 edge gateways<br/>validate · send changes only<br/>storm mode · 24 h offline store"]
-  end
-  G -->|"MQTT over TLS"| B["Message broker<br/>Mosquitto → AWS IoT Core"]
-  B --> I["Ingest service<br/>validate · reject bad data · bulk write"]
-  I --> D[("PostgreSQL<br/>readings · alerts · audit log<br/>→ Amazon RDS")]
-  D --> M["ML worker, every 15 min<br/>flood · bins · air · faults · reports"]
-  M --> A["AI agents<br/>flood · waste · air<br/>route planner · digital twin"]
-  A --> D
-  D --> P["API (FastAPI)<br/>roles · approval workflow · SMS · open data"]
-  P --> W["Web app (Vue 3)<br/>served through CloudFront"]
-  W --> U1["AMA and NADMO officers"]
-  W --> U2["Collectors and citizens"]
-  W --> U3["Public: open data"]
-  P -->|"after approval"| SMS["SMS to residents"]
-  D -.->|"nightly export"| MR["Batch layer: MapReduce<br/>sensor_day → zone_daily + hotspots<br/>→ Amazon EMR"]
-  MR -.->|"daily SDG 11 indicators"| D
-```
+<p align="center"><img src="docs/diagrams/architecture.png" alt="SmartCity Accra on AWS: sensors and gateways, the VPC with one EC2 server running eight containers, CloudFront, users, SMS gateway, and the managed services designed next" width="100%"></p>
 
-Two processing paths, the **Lambda architecture**: the speed layer handles every reading within seconds for live alerts; the batch layer (dashed) goes through years of readings for planning and open data without loading the live database.
+The numbers follow one reading from sensor to SMS. Two processing paths, the **Lambda architecture**: the speed layer handles every reading within seconds for live alerts; the batch layer (dashed) goes through years of readings for planning and open data without loading the live database.
 
 | Part | Locally (Docker) | On AWS now | Next (designed, not yet switched on) |
 |---|---|---|---|
@@ -111,7 +92,7 @@ Two processing paths, the **Lambda architecture**: the speed layer handles every
 | Batch layer | `sca-mr` (parallel processes) | `sca-mr` on EC2 | Amazon EMR (Hadoop Streaming) from S3 |
 | Staff logins | local accounts | local accounts | Amazon Cognito (MFA) |
 
-Message formats, API endpoints and ML outputs: [docs/data-contract.md](docs/data-contract.md). Screens and the approval workflow: [docs/design-brief.md](docs/design-brief.md).
+More diagrams in the same style: [system context](docs/diagrams/context.png), [data flow](docs/diagrams/data-flow.png), [database](docs/diagrams/database.png), [alert workflow](docs/diagrams/alert-workflow.png), [AI agents and digital twin](docs/diagrams/ai-agents.png). They are drawn from code in [docs/diagrams/src](docs/diagrams/src) with the official AWS Architecture Icons. Message formats, API endpoints and ML outputs: [docs/data-contract.md](docs/data-contract.md). Screens and the approval workflow: [docs/design-brief.md](docs/design-brief.md).
 
 ## 4. Cloud deployment and VPC
 The platform runs in **AWS eu-west-1 (Ireland)** on one EC2 server with Docker Compose, inside the project's own **VPC**, behind **Amazon CloudFront** for HTTPS. The network is defined as code in [`infra/aws/vpc.yaml`](infra/aws/vpc.yaml) (CloudFormation), and [`infra/aws/move-to-vpc.sh`](infra/aws/move-to-vpc.sh) moved the running server into it, with a rollback option.
