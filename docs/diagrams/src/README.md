@@ -9,3 +9,5 @@ FS=1.25 OUTSUF=_slide python3 workflow.py   # larger text for slides
 ```
 
 `awsd.py` holds the shared parts: AWS group boxes (cloud, region, VPC, subnets, security groups), icons with labels, arrows and numbered step badges.
+
+`slided.py` draws in the slide deck's style instead (Montserrat, grey cards, dark panels, round icons from Lucide). `tree.py` (problem tree) and `flow2.py` (alert workflow) use it.

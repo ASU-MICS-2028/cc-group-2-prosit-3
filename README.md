@@ -5,7 +5,7 @@
 <p align="center">
   <a href="https://d1nuovat96cddz.cloudfront.net"><b>Live system</b></a> ·
   <a href="https://drive.google.com/file/d/1tj4RX6kCT946PdByWL6vV_PdDH00_yep/view"><b>Demo video</b></a> ·
-  <a href="https://drive.google.com/file/d/1skSxn8h5SCIAYStMqK-FpD3h9v2cD_2C/view"><b>Slides</b></a> ·
+  <a href="https://drive.google.com/file/d/1dqdwj4P1qpjiwRopOh-z7QGuLBOp11ls/view"><b>Slides</b></a> ·
   <a href="#10-run-it"><b>Run it</b></a>
 </p>
 
@@ -24,7 +24,7 @@ An AI, machine learning and IoT platform that gives Accra early flood warnings, 
 |---|---|
 | **Live system** | **https://d1nuovat96cddz.cloudfront.net** (AWS: EC2 in its own VPC, behind CloudFront) |
 | **Demo logins** | One click on the sign-in page, or `ama1@demo.sca`, `nadmo1@demo.sca`, `makola1@demo.sca`, `admin@demo.sca` with password `demo1234` |
-| **Presentation** | [Slides (PDF)](https://drive.google.com/file/d/1skSxn8h5SCIAYStMqK-FpD3h9v2cD_2C/view) · [PowerPoint](https://drive.google.com/file/d/1g0jkDDRqjE8YIwOj0x2Ar56pCgZie-vJ/view) · [all files](https://drive.google.com/drive/folders/1AfjkArTL2rRWp-BjQngbM218P0EgZcZ2) |
+| **Presentation** | [Slides (PDF)](https://drive.google.com/file/d/1dqdwj4P1qpjiwRopOh-z7QGuLBOp11ls/view) · [PowerPoint](https://drive.google.com/file/d/1z1gUyWQ6IE1DuCpvvqwF0UxMg8bPMUIf/view) · [all files](https://drive.google.com/drive/folders/1AfjkArTL2rRWp-BjQngbM218P0EgZcZ2) |
 | **Demo video** | [Walkthrough with voice-over, 2 min 52 s](https://drive.google.com/file/d/1tj4RX6kCT946PdByWL6vV_PdDH00_yep/view) |
 | **Run it yourself** | `make up`, then open http://localhost:5173 ([Run it](#10-run-it)) |
 | **Focus** | Flooding, waste and air quality in East Legon and Makola Market |
@@ -92,7 +92,7 @@ The numbers follow one reading from sensor to SMS. Two processing paths, the **L
 | Batch layer | `sca-mr` (parallel processes) | `sca-mr` on EC2 | Amazon EMR (Hadoop Streaming) from S3 |
 | Staff logins | local accounts | local accounts | Amazon Cognito (MFA) |
 
-More diagrams in the same style: [system context](docs/diagrams/context.png), [data flow](docs/diagrams/data-flow.png), [database](docs/diagrams/database.png), [alert workflow](docs/diagrams/alert-workflow.png), [AI agents and digital twin](docs/diagrams/ai-agents.png). They are drawn from code in [docs/diagrams/src](docs/diagrams/src) with the official AWS Architecture Icons. Message formats, API endpoints and ML outputs: [docs/data-contract.md](docs/data-contract.md). Screens and the approval workflow: [docs/design-brief.md](docs/design-brief.md).
+More diagrams: [problem tree](docs/diagrams/problem-tree.png), [system context](docs/diagrams/context.png), [data flow](docs/diagrams/data-flow.png), [database](docs/diagrams/database.png), [alert workflow](docs/diagrams/alert-workflow.png), [AI agents and digital twin](docs/diagrams/ai-agents.png). They are drawn from code in [docs/diagrams/src](docs/diagrams/src) with the official AWS Architecture Icons. Message formats, API endpoints and ML outputs: [docs/data-contract.md](docs/data-contract.md). Screens and the approval workflow: [docs/design-brief.md](docs/design-brief.md).
 
 ## 4. Cloud deployment and VPC
 The platform runs in **AWS eu-west-1 (Ireland)** on one EC2 server with Docker Compose, inside the project's own **VPC**, behind **Amazon CloudFront** for HTTPS. The network is defined as code in [`infra/aws/vpc.yaml`](infra/aws/vpc.yaml) (CloudFormation), and [`infra/aws/move-to-vpc.sh`](infra/aws/move-to-vpc.sh) moved the running server into it, with a rollback option.
